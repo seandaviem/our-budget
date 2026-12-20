@@ -1,0 +1,38 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { AppHeader } from "@/components/app/app-header";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireHousehold, requireUser } from "@/server/session";
+import { AccountActions } from "./account-actions";
+
+export const metadata: Metadata = { title: "Settings" };
+
+async function Account() {
+  await requireHousehold();
+  const session = await requireUser();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Account</CardTitle>
+        <p className="text-sm text-muted-foreground">Signed in as {session.user.email}</p>
+      </CardHeader>
+      <CardContent>
+        <AccountActions />
+      </CardContent>
+    </Card>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <>
+      <AppHeader />
+      <main className="mx-auto w-full max-w-2xl flex-1 space-y-6 p-4 sm:p-6">
+        <h1 className="text-xl font-semibold">Settings</h1>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+          <Account />
+        </Suspense>
+      </main>
+    </>
+  );
+}
