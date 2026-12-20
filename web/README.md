@@ -77,3 +77,6 @@ CI fails if the schema and the migrations disagree.
    project's stable branch URL, not a per-deployment URL, and add the same URL's
    `/api/auth/callback/google` to the Google OAuth client.
 3. Keep the old Vercel project as it is: it builds the old app from the repository root.
+
+A new Vercel project only builds branches that receive a push after it was created, so the
+first preview of an existing branch appears on its next push.
