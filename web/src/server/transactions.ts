@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, inArray, lte, notExists, sql } from "drizzle-orm";
-import { category, paymentMethod, tag, transaction, transactionTag } from "@/db/schema";
+import { category, paymentMethod, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
 import type { Db } from "@/db/types";
 import { monthBounds } from "@/lib/dates";
 import type { TransactionInput, TransactionUpdate } from "@/lib/validation/schemas";
@@ -70,12 +70,58 @@ export async function updateTransaction(db: Db, ctx: HouseholdContext, input: Tr
   }
 }
 
-export async function deleteTransaction(db: Db, ctx: HouseholdContext, id: string) {
-  const rows = await db
-    .delete(transaction)
-    .where(inHousehold(transaction, ctx, eq(transaction.id, id)))
-    .returning({ id: transaction.id });
-  if (rows.length === 0) throw new NotFoundError("Transaction");
+/**
+ * Everything a delete removes (the entry, its tags and reimbursements), so "Undo" can put
+ * it back exactly, with the same ids and timestamps.
+ */
+export type DeletedTransaction = {
+  transaction: typeof transaction.$inferSelect;
+  tagIds: string[];
+  reimbursements: (typeof reimbursement.$inferSelect)[];
+};
+
+export async function deleteTransaction(db: Db, ctx: HouseholdContext, id: string): Promise<DeletedTransaction> {
+  return db.transaction(async (tx) => {
+    const tags = await tx
+      .select({ tagId: transactionTag.tagId })
+      .from(transactionTag)
+      .where(inHousehold(transactionTag, ctx, eq(transactionTag.transactionId, id)));
+    const reimbursements = await tx
+      .select()
+      .from(reimbursement)
+      .where(inHousehold(reimbursement, ctx, eq(reimbursement.transactionId, id)));
+    const [row] = await tx
+      .delete(transaction)
+      .where(inHousehold(transaction, ctx, eq(transaction.id, id)))
+      .returning();
+    if (!row) throw new NotFoundError("Transaction");
+    return { transaction: row, tagIds: tags.map((t) => t.tagId), reimbursements };
+  });
+}
+
+/** Puts back an entry removed by `deleteTransaction`, always into the caller's household. */
+export async function restoreTransaction(db: Db, ctx: HouseholdContext, deleted: DeletedTransaction) {
+  const revive = <T extends { createdAt: Date | string; updatedAt: Date | string }>(row: T) => ({
+    ...row,
+    householdId: ctx.householdId,
+    createdAt: new Date(row.createdAt),
+    updatedAt: new Date(row.updatedAt),
+  });
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(transaction).values(revive(deleted.transaction));
+      if (deleted.tagIds.length > 0) {
+        await tx
+          .insert(transactionTag)
+          .values(deleted.tagIds.map((tagId) => ({ householdId: ctx.householdId, transactionId: deleted.transaction.id, tagId })));
+      }
+      if (deleted.reimbursements.length > 0) {
+        await tx.insert(reimbursement).values(deleted.reimbursements.map(revive));
+      }
+    });
+  } catch (error) {
+    translate(error);
+  }
 }
 
 export async function getTransaction(db: Db, ctx: HouseholdContext, id: string) {
@@ -98,9 +144,14 @@ export async function listTransactions(
       type: transaction.type,
       date: transaction.date,
       title: transaction.title,
+      notes: transaction.notes,
       amountCents: transaction.amountCents,
+      categoryId: transaction.categoryId,
       categoryName: category.name,
+      paymentMethodId: transaction.paymentMethodId,
       paymentMethodName: paymentMethod.name,
+      tagIds: sql<string[]>`coalesce((select array_agg(${transactionTag.tagId}) from ${transactionTag} where ${transactionTag.transactionId} = ${transaction.id}), '{}')`,
+      reimbursedCents: sql<string>`coalesce((select sum(${reimbursement.amountCents}) from ${reimbursement} where ${reimbursement.transactionId} = ${transaction.id} and ${reimbursement.status} = 'received'), 0)`.mapWith(Number),
     })
     .from(transaction)
     .innerJoin(category, eq(category.id, transaction.categoryId))
@@ -116,6 +167,8 @@ export async function listTransactions(
     .orderBy(desc(transaction.date), desc(transaction.createdAt))
     .limit(Math.min(opts.limit ?? 50, 500));
 }
+
+export type TransactionRow = Awaited<ReturnType<typeof listTransactions>>[number];
 
 /**
  * Income, spending and net for the month containing `date`. Entries carrying a

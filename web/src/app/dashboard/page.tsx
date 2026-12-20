@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppHeader } from "@/components/app/app-header";
+import { EntryForm } from "@/components/entries/entry-form";
+import { EntryList } from "@/components/entries/entry-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db/client";
 import { todayIn } from "@/lib/dates";
@@ -9,8 +11,6 @@ import { listCategories, listPaymentMethods } from "@/server/catalog";
 import { listDueRules } from "@/server/recurring";
 import { requireHousehold } from "@/server/session";
 import { listTransactions, monthSummary } from "@/server/transactions";
-import { AddTransactionForm } from "./add-transaction-form";
-import { TransactionList } from "./transaction-list";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -34,7 +34,7 @@ async function Dashboard() {
         </p>
       ) : null}
 
-      <section aria-label={`${monthLabel} at a glance`} className="grid gap-4 sm:grid-cols-3">
+      <section aria-label={`${monthLabel} at a glance`} className="grid grid-cols-3 gap-2 sm:gap-4">
         <Stat label="Income" value={formatCents(summary.incomeCents)} tone="text-income" />
         <Stat label="Spending" value={formatCents(summary.expenseCents)} tone="text-expense" />
         <Stat label="Net" value={formatCents(summary.netCents)} />
@@ -46,15 +46,16 @@ async function Dashboard() {
             <CardTitle>Add an entry</CardTitle>
           </CardHeader>
           <CardContent>
-            <AddTransactionForm today={today} categories={categories} paymentMethods={paymentMethods} />
+            <EntryForm today={today} categories={categories} paymentMethods={paymentMethods} />
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>Recent entries</CardTitle>
+            <p className="text-sm text-muted-foreground">Tap an entry to see its notes, edit or delete it.</p>
           </CardHeader>
           <CardContent>
-            <TransactionList rows={recent} />
+            <EntryList rows={recent} today={today} categories={categories} paymentMethods={paymentMethods} label="Recent entries" />
           </CardContent>
         </Card>
       </div>
@@ -64,9 +65,12 @@ async function Dashboard() {
 
 function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
   return (
-    <Card className="p-5">
-      <p className="text-sm text-muted-foreground">{label} this month</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${tone ?? ""}`} data-testid={`stat-${label.toLowerCase()}`}>
+    <Card className="p-3 sm:p-5">
+      <p className="text-xs text-muted-foreground sm:text-sm">
+        {label}
+        <span className="hidden sm:inline"> this month</span>
+      </p>
+      <p className={`mt-1 truncate text-base font-semibold tabular-nums sm:text-2xl ${tone ?? ""}`} data-testid={`stat-${label.toLowerCase()}`}>
         {value}
       </p>
     </Card>
