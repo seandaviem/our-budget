@@ -1,0 +1,50 @@
+import { expect, test } from "./fixtures";
+
+test("a new user creates a household, logs entries and sees this month's totals", async ({ newUserPage: page }) => {
+  await page.goto("/dashboard");
+  await expect(page).toHaveURL(/\/onboarding$/);
+
+  await page.getByLabel("Household name").fill("Test household");
+  await page.getByRole("button", { name: "Create household" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByText("No entries yet")).toBeVisible();
+
+  // Validation errors show next to the field, without a reload.
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(page.getByText("Enter an amount greater than zero")).toBeVisible();
+  await expect(page.getByText("Title is required")).toBeVisible();
+
+  await page.getByLabel("Amount").fill("54.20");
+  await page.getByLabel("Title").fill("Groceries run");
+  await page.getByLabel("Category").selectOption({ label: "Groceries" });
+  await page.getByLabel("Payment method").selectOption({ label: "Credit card" });
+  await page.getByRole("button", { name: "Save entry" }).click();
+
+  const list = page.getByRole("list", { name: "Recent entries" });
+  await expect(list.getByText("Groceries run")).toBeVisible();
+  await expect(page.getByTestId("stat-spending")).toHaveText("$54.20");
+
+  await page.getByLabel("Type").selectOption("income");
+  await page.getByLabel("Amount").fill("1,000");
+  await page.getByLabel("Title").fill("Paycheck");
+  await page.getByLabel("Category").selectOption({ label: "Salary" });
+  await page.getByRole("button", { name: "Save entry" }).click();
+  await expect(list.getByText("Paycheck")).toBeVisible();
+  await expect(page.getByTestId("stat-income")).toHaveText("$1,000.00");
+  await expect(page.getByTestId("stat-net")).toHaveText("$945.80");
+
+  await page.getByRole("button", { name: "Delete Groceries run" }).click();
+  await expect(list.getByText("Groceries run")).toHaveCount(0);
+  await expect(page.getByTestId("stat-spending")).toHaveText("$0.00");
+});
+
+test("settings shows the account and passkey option", async ({ newUserPage: page }) => {
+  await page.goto("/onboarding");
+  await page.getByLabel("Household name").fill("Settings household");
+  await page.getByRole("button", { name: "Create household" }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: /Add a passkey/ })).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
