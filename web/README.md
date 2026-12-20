@@ -20,6 +20,17 @@ Playwright · GitHub Actions. Everything runs on free tiers.
 | `src/app/` | Routes, pages and server actions |
 | `e2e/` | Playwright tests |
 
+## UI conventions
+
+- Shared controls live in `src/components/ui/`: `MoneyInput` (formats as you type, submits text the
+  server parses to cents), `DatePicker` (Today / Yesterday chips plus a calendar, submits `YYYY-MM-DD`),
+  `Sheet` (bottom sheet on phones, side panel on desktop) and the `Toaster`.
+- Liquid Glass is plain CSS: `glass-bar` for the header and tab bar, `glass-panel` for sheets, popovers
+  and toasts. Keep lists, forms and charts on solid cards so they stay readable.
+- Themes come from `next-themes` (class on `<html>`); use the tokens in `globals.css`, never raw colours.
+- Deleting an entry returns a signed, two-minute undo token (`src/lib/undo-token.ts`); Undo restores it
+  with the same id, tags and reimbursements.
+
 ## Rules the foundation enforces
 
 - **Money is integer cents**, parsed from text without floating point (`src/lib/money.ts`),
