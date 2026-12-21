@@ -80,5 +80,5 @@ test("fast add: autofill, last card, tags, splits, paybacks and log again", asyn
   await expect(page).toHaveURL(/\/add\?from=/);
   await expect(page.getByLabel("What was it?")).toHaveValue("Dinner with friends");
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("90.00");
-  await expect(page.getByRole("button", { name: /^Date, Today/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Date\W+Today/ })).toBeVisible();
 });

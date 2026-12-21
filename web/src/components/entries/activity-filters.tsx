@@ -72,10 +72,16 @@ export function ActivityFilters({ filters, today, categories, paymentMethods, ta
             enterKeyHint="search"
           />
         </div>
-        <Button type="button" variant="outline" className="h-12 shrink-0 gap-2 px-4" onClick={() => setOpen(true)} aria-label={count ? `Filters, ${count} on` : "Filters"}>
+        <Button type="button" variant="outline" className="h-12 shrink-0 gap-2 px-4" onClick={() => setOpen(true)}>
           <SlidersHorizontal className="size-4" aria-hidden="true" />
-          <span className="hidden sm:inline">Filters</span>
-          {count ? <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">{count}</span> : null}
+          <span className="sr-only sm:not-sr-only">Filters</span>
+          {count ? (
+            <span className="grid size-5 place-items-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+              <span className="sr-only">, </span>
+              {count}
+              <span className="sr-only"> on</span>
+            </span>
+          ) : null}
         </Button>
       </div>
       {count ? (
@@ -96,7 +102,7 @@ export function ActivityFilters({ filters, today, categories, paymentMethods, ta
           <li>
             <button
               type="button"
-              className="h-8 px-2 text-[13px] font-medium text-primary hover:underline"
+              className="h-8 px-2 text-[13px] font-medium text-primary-strong hover:underline"
               onClick={() => go(filters.q ? { q: filters.q } : {})}
             >
               Clear filters

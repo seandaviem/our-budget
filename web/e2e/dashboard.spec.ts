@@ -8,7 +8,7 @@ async function addEntry(page: Page, opts: { title: string; amount: string; categ
   await page.getByLabel("What was it?").fill(opts.title);
   await page.getByLabel("Category").selectOption({ label: opts.category });
   if (opts.lastMonth) {
-    await page.getByRole("button", { name: /^Date, / }).click();
+    await page.getByRole("button", { name: /^Date\W/ }).click();
     await page.getByRole("button", { name: /Previous Month/i }).click();
     await page.getByRole("gridcell", { name: "15" }).first().click();
   }

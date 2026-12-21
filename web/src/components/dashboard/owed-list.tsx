@@ -64,10 +64,10 @@ export function OwedList({ rows, entries, today, categories, paymentMethods, tag
                     <button
                       type="button"
                       onClick={() => setOpenId(r.transactionId)}
-                      aria-label={`Open ${r.title} from ${describeDate(r.date, today)}, ${formatCents(r.amountCents)} owed by ${who}`}
                       className="-my-1 -ml-2 flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pl-2 pr-1 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                        <span className="sr-only">Open </span>
                         {r.title} · {describeDate(r.date, today)}
                       </span>
                       <span className="tabular-nums">{formatCents(r.amountCents)}</span>

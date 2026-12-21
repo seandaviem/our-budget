@@ -59,7 +59,7 @@ test("bulk grid, search and filters, and CSV export", async ({ newUserPage: page
   await page.getByLabel("Search entries").fill("jenn");
   await expect(page).toHaveURL(/q=jenn/);
   await expect(summary).toHaveText("1 entry · $42.50 spent");
-  await expect(page.getByRole("button", { name: /^Sushi Ko,/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sushi Ko\b/ })).toBeVisible();
   await page.getByLabel("Search entries").fill("");
   await expect(summary).toHaveText(/^4 entries/);
 
@@ -102,6 +102,8 @@ test("manage categories and cards: add, reorder, rename, merge, archive", async 
   await expect(categories.getByRole("listitem").last()).toContainText("Restaurants");
   await categories.getByRole("button", { name: "Move Restaurants up" }).click();
   await expect(categories.getByRole("listitem").last()).not.toContainText("Restaurants");
+  // The list moves at once; wait for the save to finish before reloading.
+  await expect(categories.getByRole("button", { name: "Move Restaurants down" })).toBeEnabled();
   await page.reload();
   await expect(page.getByRole("list", { name: "Categories" }).getByRole("listitem").last()).not.toContainText("Restaurants");
 

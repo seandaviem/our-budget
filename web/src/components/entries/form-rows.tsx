@@ -20,7 +20,10 @@ export function RowBody({
   return (
     <>
       <Icon className="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="flex-1 text-muted-foreground">{label}</span>
+      <span className="flex-1 text-muted-foreground">
+        {label}
+        <span className="sr-only">,</span>
+      </span>
       <span className="truncate font-semibold">{display}</span>
       {chevron ? <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" /> : <span className="w-4" />}
     </>

@@ -70,7 +70,7 @@ export default function AddEntryPage({ searchParams }: { searchParams: Promise<{
       </Suspense>
       <p className="mt-4 hidden text-center text-sm text-muted-foreground md:block">
         Catching up on a statement?{" "}
-        <Link href="/add/bulk" className="font-medium text-primary hover:underline">
+        <Link href="/add/bulk" className="font-medium text-primary-strong hover:underline">
           Add several at once
         </Link>
       </p>

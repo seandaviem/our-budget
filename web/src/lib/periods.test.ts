@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { averageWindow, monthsIn, periodTitle, resolvePeriod } from "./periods";
+import { averageWindow, monthPace, monthsIn, periodTitle, resolvePeriod } from "./periods";
 
 const today = "2026-12-20";
 
@@ -41,5 +41,16 @@ describe("windows", () => {
   });
   it("lists months in a range", () => {
     expect(monthsIn("2026-10-15", "2027-01-02")).toEqual(["2026-10-01", "2026-11-01", "2026-12-01", "2027-01-01"]);
+  });
+});
+
+describe("monthPace", () => {
+  it("projects the month from the daily rate so far", () => {
+    expect(monthPace(100000, "2026-12-10", "2026-12-01")).toBe(310000);
+    expect(monthPace(100000, "2026-12-31", "2026-12-01")).toBe(100000);
+  });
+  it("says nothing early in the month or for another month", () => {
+    expect(monthPace(100000, "2026-12-04", "2026-12-01")).toBeNull();
+    expect(monthPace(100000, "2026-12-10", "2026-11-01")).toBeNull();
   });
 });

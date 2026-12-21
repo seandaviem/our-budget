@@ -53,15 +53,17 @@ export function RuleList({ rules, today, categories, paymentMethods }: Props) {
               <button
                 type="button"
                 onClick={() => setOpenId(r.id)}
-                aria-label={`${r.title}, ${formatCents(r.amountCents)}, ${describeCadence(r.cadence, r.interval).toLowerCase()}. Open to edit`}
                 className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <div className="min-w-0 flex-1">
-                  <p className={`truncate text-[15px] font-semibold ${r.active ? "" : "text-muted-foreground"}`}>{r.title}</p>
+                  <p className={`truncate text-[15px] font-semibold ${r.active ? "" : "text-muted-foreground"}`}>{r.title}
+                    <span className="sr-only">,</span>
+                  </p>
                   <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                     {describeCadence(r.cadence, r.interval)} · {status(r, today)}
                   </p>
                 </div>
+                <span className="sr-only">, </span>
                 <p className={`text-[15px] font-semibold tabular-nums ${r.type === "income" ? "text-income" : ""}`}>
                   {r.type === "income" ? "+" : ""}
                   {formatCents(r.amountCents)}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { setTargetsAction } from "@/app/actions";
@@ -31,7 +32,7 @@ function Sparkline({ values, over }: { values: number[]; over: boolean }) {
 }
 
 function OfTarget({ spent, target }: { spent: number; target: number | null }) {
-  if (target === null) return <span className="text-xs text-muted-foreground">Tracking only</span>;
+  if (target === null) return <span className="text-xs text-muted-foreground">No target</span>;
   const pct = Math.round((spent / target) * 100);
   const over = pct > 100;
   return (
@@ -48,7 +49,22 @@ function OfTarget({ spent, target }: { spent: number; target: number | null }) {
  * Spending by category against monthly targets (scaled to the period's length) and
  * the 12-month average. Categories without a target can take a suggested one in one tap.
  */
-export function CategoryTable({ rows, months, periodLabel }: { rows: CategoryRow[]; months: number; periodLabel: string }) {
+export function CategoryTable({
+  rows,
+  months,
+  periodLabel,
+  slugs,
+  linkQuery = "",
+}: {
+  rows: CategoryRow[];
+  months: number;
+  periodLabel: string;
+  /** Each category's URL name, like "dining" for /dashboard/dining. */
+  slugs: Record<string, string>;
+  /** Kept on each category's link (period, card, big purchases), like "?month=2026-11". */
+  linkQuery?: string;
+}) {
+  const href = (id: string) => `/dashboard/${slugs[id] ?? id}${linkQuery}`;
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const scaled = (t: number | null) => (t === null ? null : t * months);
@@ -97,18 +113,26 @@ export function CategoryTable({ rows, months, periodLabel }: { rows: CategoryRow
           {/* Phones: one card-row per category. */}
           <ul className="divide-y divide-border px-4 sm:hidden" aria-label="Categories">
             {rows.map((r) => (
-              <li key={r.categoryId} className="py-3">
-                <div className="flex justify-between gap-3 text-[15px]">
-                  <span className="truncate font-medium">{r.name}</span>
-                  <span className="font-semibold tabular-nums">{formatCents(r.spentCents)}</span>
-                </div>
-                <div className="mt-1.5">
-                  <OfTarget spent={r.spentCents} target={scaled(r.targetCents)} />
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {r.targetCents === null ? "No target" : `Target ${wholeDollars(scaled(r.targetCents)!)}`}
-                  {r.averageCents === null ? "" : ` · Avg ${wholeDollars(r.averageCents)}/mo`}
-                </p>
+              <li key={r.categoryId}>
+                <Link href={href(r.categoryId)} className="-mx-2 flex items-center gap-2 rounded-xl px-2 py-3 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex justify-between gap-3 text-[15px]">
+                      <span className="truncate font-medium">{r.name}</span>
+                      <span className="font-semibold tabular-nums">{formatCents(r.spentCents)}</span>
+                    </span>
+                    {r.targetCents !== null ? (
+                      <span className="mt-1.5 block">
+                        <OfTarget spent={r.spentCents} target={scaled(r.targetCents)} />
+                      </span>
+                    ) : null}
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      {[r.targetCents === null ? "No target" : `Target ${wholeDollars(scaled(r.targetCents)!)}`, r.averageCents === null ? null : `avg ${wholeDollars(r.averageCents)}/mo`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                </Link>
               </li>
             ))}
           </ul>
@@ -142,12 +166,15 @@ export function CategoryTable({ rows, months, periodLabel }: { rows: CategoryRow
                 {rows.map((r) => {
                   const target = scaled(r.targetCents);
                   return (
-                    <tr key={r.categoryId} className="border-t border-border">
+                    <tr key={r.categoryId} className="border-t border-border hover:bg-muted/50">
                       <th scope="row" className="px-4 py-3 text-left font-medium">
-                        {r.name}
+                        <Link href={href(r.categoryId)} className="group inline-flex items-center gap-1 rounded hover:text-primary-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          {r.name}
+                          <ChevronRight className="size-3.5 text-muted-foreground group-hover:text-primary-strong" aria-hidden="true" />
+                        </Link>
                       </th>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatCents(r.spentCents)}</td>
-                      <td className="px-4 py-3 text-right text-muted-foreground tabular-nums">{target === null ? "No target" : wholeDollars(target)}</td>
+                      <td className="px-4 py-3 text-right text-muted-foreground tabular-nums">{target === null ? "—" : wholeDollars(target)}</td>
                       <td className="px-4 py-3">
                         <OfTarget spent={r.spentCents} target={target} />
                       </td>

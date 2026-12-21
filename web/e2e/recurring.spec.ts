@@ -87,5 +87,5 @@ test("recurring: log all at once, and 'Repeats' on a new entry", async ({ newUse
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByTestId("stat-spending")).toHaveText("$1,605.00");
   await page.goto("/recurring");
-  await expect(page.getByRole("list", { name: "All recurring items" }).getByRole("button", { name: /^Gym, \$45\.00, every month/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "All recurring items" }).getByRole("button", { name: /^Gym\b.*Every month.*\$45\.00/ })).toBeVisible();
 });

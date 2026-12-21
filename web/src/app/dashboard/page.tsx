@@ -1,31 +1,38 @@
-import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
+import { ChevronRight, Repeat } from "lucide-react";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppHeader } from "@/components/app/app-header";
 import { BigPurchaseToggle } from "@/components/dashboard/big-purchase-toggle";
-import { CashFlowChart, type FlowPoint } from "@/components/dashboard/cash-flow-chart";
+import { CardFilter } from "@/components/dashboard/card-filter";
+import { CashFlowChart } from "@/components/dashboard/cash-flow-chart";
 import { CategoryTable } from "@/components/dashboard/category-table";
 import { OwedList } from "@/components/dashboard/owed-list";
+import { PeriodHeader } from "@/components/dashboard/period-header";
+import { RankedList } from "@/components/dashboard/ranked-list";
 import { EntryList } from "@/components/entries/entry-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db/client";
-import { addMonths, monthBounds, todayIn } from "@/lib/dates";
+import { readView, viewHref } from "@/lib/dashboard-view";
+import { monthBounds, todayIn } from "@/lib/dates";
+import { filtersToQuery } from "@/lib/filters";
+import { toFlowPoints } from "@/lib/flow-points";
 import { formatCents } from "@/lib/money";
-import { periodTitle, resolvePeriod, type Period, type PeriodKind } from "@/lib/periods";
+import { chartRange, monthPace, periodTitle, resolvePeriod, type Period } from "@/lib/periods";
+import { categorySlugs } from "@/lib/slugs";
 import { cn } from "@/lib/utils";
 import { listCategories, listPaymentMethods } from "@/server/catalog";
-import { cashFlow, categoryBreakdown, firstEntryDate, listOwed, periodSummary, type CategoryRow } from "@/server/insights";
+import { cashFlow, categoryBreakdown, firstEntryDate, listOwed, periodSummary, topItems, type CategoryRow } from "@/server/insights";
 import { listDueRules } from "@/server/recurring";
 import { requireHousehold } from "@/server/session";
 import { listTags, listTransactions } from "@/server/transactions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-type Params = { period?: string | string[]; month?: string | string[]; year?: string | string[]; big?: string | string[] };
+type Params = Record<string, string | string[] | undefined>;
 type Search = Promise<Params>;
 
-const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 const label = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
 
@@ -37,26 +44,10 @@ function change(current: number, previous: number, against: string): string | nu
   return `${pct >= 0 ? "+" : "−"}${rounded.replace("-", "")}% vs ${against}`;
 }
 
-/** The dashboard link for a period, keeping the big-purchase choice. */
-function hrefFor(params: string | null, big: boolean) {
-  const parts = [params, big ? "big=1" : null].filter(Boolean);
-  return parts.length ? `/dashboard?${parts.join("&")}` : "/dashboard";
-}
-
 function currentParams(p: Period): string | null {
   if (p.kind === "year") return `period=year&year=${p.from.slice(0, 4)}`;
   if (p.kind === "all") return "period=all";
   return p.current ? null : `month=${p.from.slice(0, 7)}`;
-}
-
-/** The chart's range: 12 months to the selected month, the year's months, or years for all time. */
-function chartRange(p: Period, today: string): { from: string; to: string; grain: "month" | "year"; title: string } {
-  if (p.kind === "month") return { from: addMonths(p.anchorMonth, -11), to: monthBounds(p.anchorMonth).end, grain: "month", title: "Cash flow, last 12 months" };
-  if (p.kind === "year") return { from: p.from, to: `${p.from.slice(0, 4)}-12-31`, grain: "month", title: `Cash flow, ${p.from.slice(0, 4)}` };
-  const years = Number(today.slice(0, 4)) - Number(p.from.slice(0, 4));
-  return years >= 1
-    ? { from: p.from, to: today, grain: "year", title: "Cash flow by year" }
-    : { from: monthBounds(p.from).start, to: today, grain: "month", title: "Cash flow by month" };
 }
 
 /** The category furthest above its 12-month average in the anchor month, if any is notably over. */
@@ -71,35 +62,38 @@ function biggestJump(rows: CategoryRow[]) {
 async function Dashboard({ searchParams }: { searchParams: Search }) {
   const ctx = await requireHousehold();
   const today = todayIn();
-  const params = await searchParams;
-  const big = one(params.big) === "1";
+  const view = readView(await searchParams);
+  const { big, card } = view;
+  const keep = { big, card };
   const first = await firstEntryDate(db, ctx);
-  const period = resolvePeriod({ period: one(params.period), month: one(params.month), year: one(params.year) }, today, first);
+  const period = resolvePeriod({ period: view.period, month: view.month, year: view.year }, today, first);
   const chart = chartRange(period, today);
   // The side card sums the year so far for a month, or the whole period otherwise.
   const side =
     period.kind === "month"
       ? { from: `${period.from.slice(0, 4)}-01-01`, to: period.current ? today : period.to, title: period.current ? "Year to date" : `${period.from.slice(0, 4)} through ${label(period.from, { month: "short" })}` }
       : { from: period.from, to: period.to, title: period.kind === "year" ? (period.current ? "Year to date" : period.from.slice(0, 4)) : "All time" };
-  const opts = { includeExcluded: big };
+  const opts = { includeExcluded: big, paymentMethodId: card ?? null };
 
-  const [summary, previous, yearAgo, sideSummary, flow, breakdown, [owed, owedEntries], recent, categories, paymentMethods, due, tags] = await Promise.all([
+  const [summary, previous, yearAgo, sideSummary, flow, breakdown, [owed, owedEntries], recent, allCategories, paymentMethods, due, tags, top] = await Promise.all([
     periodSummary(db, ctx, period.from, period.to, opts),
     period.previous ? periodSummary(db, ctx, period.previous.from, period.previous.to, opts) : null,
     period.yearAgo ? periodSummary(db, ctx, period.yearAgo.from, period.yearAgo.to, opts) : null,
     periodSummary(db, ctx, side.from, side.to, opts),
-    cashFlow(db, ctx, chart.from, chart.to, { grain: chart.grain, includeExcluded: big }),
-    categoryBreakdown(db, ctx, { from: period.from, to: period.to, anchorMonth: period.anchorMonth, includeExcluded: big }),
+    cashFlow(db, ctx, chart.from, chart.to, { grain: chart.grain, ...opts }),
+    categoryBreakdown(db, ctx, { from: period.from, to: period.to, anchorMonth: period.anchorMonth, ...opts }),
     listOwed(db, ctx).then(async (rows) => {
       const ids = [...new Set(rows.map((r) => r.transactionId))];
       return [rows, ids.length ? await listTransactions(db, ctx, { ids, limit: 500 }) : []] as const;
     }),
-    listTransactions(db, ctx, { from: period.from, to: period.to, limit: 12 }),
-    listCategories(db, ctx),
+    listTransactions(db, ctx, { from: period.from, to: period.to, paymentMethodId: card, limit: 12 }),
+    listCategories(db, ctx, { includeArchived: true }),
     listPaymentMethods(db, ctx),
     listDueRules(db, ctx, today),
     listTags(db, ctx),
+    topItems(db, ctx, { from: period.from, to: period.to, ...opts }, 6),
   ]);
+  const categories = allCategories.filter((c) => !c.archivedAt);
 
   const compare = (pick: (s: NonNullable<typeof previous>) => number, current: number) => {
     if (period.kind === "all") return `About ${formatCents(Math.round(current / Math.max(period.months, 1)))} a month`;
@@ -107,28 +101,26 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       previous && period.previous ? change(current, pick(previous), period.previous.label) : null,
       yearAgo && period.yearAgo ? change(current, pick(yearAgo), period.yearAgo.label) : null,
     ].filter(Boolean);
-    return notes.join(" · ") || "Nothing to compare yet";
+    if (notes.length === 0) return "No history yet";
+    // Phones show the first comparison only, so the note stays on one line.
+    return (
+      <>
+        {notes[0]}
+        {notes[1] ? <span className="hidden sm:inline"> · {notes[1]}</span> : null}
+      </>
+    );
   };
   const savedPct = summary.incomeCents > 0 ? Math.round((summary.netCents / summary.incomeCents) * 100) : null;
   const sideSavedPct = sideSummary.incomeCents > 0 ? Math.round((sideSummary.netCents / sideSummary.incomeCents) * 100) : null;
   const owedTotal = owed.reduce((s, r) => s + r.amountCents, 0);
   const thisMonth = monthBounds(today).start;
-  const points: FlowPoint[] = flow.map((p) => {
-    const iso = chart.grain === "month" ? `${p.key}-01` : `${p.key}-01-01`;
-    return {
-      ...p,
-      label: chart.grain === "month" ? label(iso, { month: "long", year: "numeric" }) : p.key,
-      short: chart.grain === "month" ? label(iso, { month: "narrow" }) : `’${p.key.slice(2)}`,
-      current: chart.grain === "month" ? iso === (period.kind === "month" ? period.anchorMonth : thisMonth) : p.key === today.slice(0, 4),
-    };
-  });
+  const pace = period.kind === "month" ? monthPace(summary.expenseCents, today, period.anchorMonth) : null;
+  const categoryName = new Map(categories.map((c) => [c.id, c.name]));
+  const categoryQuery = viewHref("", currentParams(period), keep);
+  const topTotal = summary.expenseCents;
+  const points = toFlowPoints(flow, chart.grain, period, today);
   const jump = biggestJump(breakdown);
   const title = periodTitle(period);
-  const tabs: { kind: PeriodKind; label: string; params: string | null }[] = [
-    { kind: "month", label: "Month", params: null },
-    { kind: "year", label: "Year", params: "period=year" },
-    { kind: "all", label: "All time", params: "period=all" },
-  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -148,58 +140,30 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         </Link>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex min-w-0 flex-1 basis-full items-center gap-2 sm:basis-auto">
-          {period.prevParam ? (
-            <Link
-              href={hrefFor(period.prevParam, big)}
-              aria-label={period.kind === "year" ? "Previous year" : "Previous month"}
-              className="grid size-10 shrink-0 place-items-center rounded-full border border-input bg-card text-foreground hover:bg-muted sm:size-11"
-            >
-              <ChevronLeft className="size-[18px]" aria-hidden="true" />
-            </Link>
+      <PeriodHeader period={period} href={(p) => viewHref("/dashboard", p, keep)}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {paymentMethods.length > 1 ? (
+            <CardFilter
+              value={card ?? ""}
+              options={[
+                { id: "", name: "All cards", href: viewHref("/dashboard", currentParams(period), { big }) },
+                ...paymentMethods.map((c) => ({ id: c.id, name: c.name, href: viewHref("/dashboard", currentParams(period), { big, card: c.id }) })),
+              ]}
+            />
           ) : null}
-          <h1 className="truncate whitespace-nowrap text-[22px] font-bold tracking-tight sm:text-[30px]">{title}</h1>
-          {period.kind === "all" ? null : period.nextParam ? (
-            <Link
-              href={hrefFor(period.nextParam, big)}
-              aria-label={period.kind === "year" ? "Next year" : "Next month"}
-              className="grid size-10 shrink-0 place-items-center rounded-full border border-input bg-card text-foreground hover:bg-muted sm:size-11"
-            >
-              <ChevronRight className="size-[18px]" aria-hidden="true" />
-            </Link>
-          ) : (
-            <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full border border-input bg-card text-muted-foreground/50 sm:size-11">
-              <ChevronRight className="size-[18px]" />
-            </span>
-          )}
-          {period.current || period.kind === "all" ? null : (
-            <Link
-              href={hrefFor(period.kind === "year" ? "period=year" : null, big)}
-              className="ml-1 hidden whitespace-nowrap text-sm font-medium text-primary-strong hover:underline md:inline"
-            >
-              Back to {period.kind === "year" ? "this year" : "this month"}
-            </Link>
-          )}
+          <BigPurchaseToggle checked={big} href={viewHref("/dashboard", currentParams(period), { big: !big, card })} />
         </div>
-        <nav aria-label="Period" className="flex rounded-full bg-muted p-1">
-          {tabs.map((t) => (
-            <Link
-              key={t.kind}
-              href={hrefFor(t.params, big)}
-              aria-current={period.kind === t.kind ? "page" : undefined}
-              className="flex h-9 items-center rounded-full px-4 text-sm font-medium text-muted-foreground aria-[current=page]:seg-thumb aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
-        <BigPurchaseToggle checked={big} href={hrefFor(currentParams(period), !big)} />
-      </div>
+      </PeriodHeader>
 
       <section aria-label="At a glance" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat label="Income" value={formatCents(summary.incomeCents)} note={compare((s) => s.incomeCents, summary.incomeCents)} testId="stat-income" />
-        <Stat label="Spending" value={formatCents(summary.expenseCents)} note={compare((s) => s.expenseCents, summary.expenseCents)} testId="stat-spending" />
+        <Stat
+          label="Spending"
+          value={formatCents(summary.expenseCents)}
+          // Partway through this month, where it's headed says more than a comparison with a whole month.
+          note={pace && pace > summary.expenseCents ? `On pace for ${formatCents(pace)}` : compare((s) => s.expenseCents, summary.expenseCents)}
+          testId="stat-spending"
+        />
         <Stat
           label="Net saved"
           value={formatCents(summary.netCents)}
@@ -210,7 +174,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         <Stat
           label="Owed to you"
           value={formatCents(owedTotal)}
-          note={owed.length === 0 ? "Nothing expected back" : `${owed.length} ${owed.length === 1 ? "reimbursement" : "reimbursements"} expected`}
+          note={owed.length === 0 ? "None expected" : `${owed.length} ${owed.length === 1 ? "payback" : "paybacks"} expected`}
           testId="stat-owed"
         />
       </section>
@@ -239,11 +203,40 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
         </section>
       </div>
 
-      <CategoryTable
-        rows={breakdown}
-        months={period.months}
-        periodLabel={period.kind === "month" ? "" : period.months === 1 ? "1 month" : `${period.months} months`}
-      />
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="min-w-0 flex-[999_1_560px]">
+          <CategoryTable
+            rows={breakdown}
+            months={period.months}
+            periodLabel={period.kind === "month" ? "" : period.months === 1 ? "1 month" : `${period.months} months`}
+            slugs={Object.fromEntries(categorySlugs(allCategories))}
+            linkQuery={categoryQuery}
+          />
+        </div>
+        <Card className="min-w-0 flex-[1_1_300px]">
+          <CardHeader>
+            <CardTitle>Top spending</CardTitle>
+            <span className="text-[13px] text-muted-foreground">By item</span>
+          </CardHeader>
+          <CardContent>
+            {top.length ? (
+              <RankedList
+                label="Top spending by item"
+                totalCents={topTotal}
+                rows={top.map((it) => ({
+                  key: it.key,
+                  label: it.title,
+                  detail: `${it.count} ${it.count === 1 ? "time" : "times"} · ${it.categoryCount > 1 ? `${it.categoryCount} categories` : (categoryName.get(it.categoryId) ?? "Archived category")}`,
+                  cents: it.totalCents,
+                  href: `/activity${filtersToQuery({ q: it.title.trim(), from: period.from, to: period.to, paymentMethodId: card, type: "expense" })}`,
+                }))}
+              />
+            ) : (
+              <p className="py-4 text-sm text-muted-foreground">No spending in {title} yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
 
       <div className="flex flex-wrap gap-4">
         <Card className="min-w-0 flex-[999_1_560px]">
@@ -263,7 +256,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   );
 }
 
-function Stat({ label, value, note, tone, testId }: { label: string; value: string; note: string; tone?: string; testId: string }) {
+function Stat({ label, value, note, tone, testId }: { label: string; value: string; note: ReactNode; tone?: string; testId: string }) {
   return (
     <div className="frost-card p-4 sm:p-5">
       <p className="text-[13px] font-medium text-muted-foreground">{label}</p>

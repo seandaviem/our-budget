@@ -17,9 +17,20 @@ function useActive() {
   return (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 }
 
+type IsActive = (href: string) => boolean;
+const none: IsActive = () => false;
+
 /** Pill links in the top bar on wider screens; the current page is the dark pill. */
 export function TopNavLinks() {
-  const isActive = useActive();
+  return <TopLinks isActive={useActive()} />;
+}
+
+/** The same links before the current page is known (pages with ids in their address). */
+export function TopNavLinksFallback() {
+  return <TopLinks isActive={none} />;
+}
+
+function TopLinks({ isActive }: { isActive: IsActive }) {
   return (
     <div className="hidden flex-1 flex-wrap gap-1 sm:flex">
       {links.map(({ href, label }) => (
@@ -38,7 +49,14 @@ export function TopNavLinks() {
 
 /** Tab bar along the bottom on phones, with Add entry in the middle. */
 export function BottomTabBar() {
-  const isActive = useActive();
+  return <BottomTabs isActive={useActive()} />;
+}
+
+export function BottomTabBarFallback() {
+  return <BottomTabs isActive={none} />;
+}
+
+function BottomTabs({ isActive }: { isActive: IsActive }) {
   const tab = (href: string, label: string, Icon: (typeof links)[number]["Icon"]) => (
     <li key={href}>
       <Link

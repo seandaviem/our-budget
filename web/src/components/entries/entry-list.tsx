@@ -41,9 +41,9 @@ export function EntryList({ rows, today, categories, paymentMethods, tags, label
         {groups.map((group) => (
           <section key={group.date ?? "all"} aria-label={group.date ? describeDate(group.date, today) : undefined}>
             {group.date ? (
-              <h3 className="px-1 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <h2 className="px-1 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {describeDate(group.date, today)}
-              </h3>
+              </h2>
             ) : null}
             <ul className="divide-y divide-border" aria-label={group.date ? undefined : label}>
               {group.rows.map((row) => (
@@ -122,11 +122,13 @@ function EntryRow({ row, today, showDate, onOpen }: { row: TransactionRow; today
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${row.title}, ${income ? "income" : "expense"} ${formatCents(row.amountCents)}. Open to edit`}
       className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-xl px-2 py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-semibold">{row.title}</p>
+        <p className="truncate text-[15px] font-semibold">
+          {row.title}
+          <span className="sr-only">,</span>
+        </p>
         <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
           {showDate ? `${describeDate(row.date, today)} · ` : ""}
           {row.categoryName}
@@ -143,6 +145,7 @@ function EntryRow({ row, today, showDate, onOpen }: { row: TransactionRow; today
         ) : null}
       </div>
       <div className="text-right">
+        <span className="sr-only">, {income ? "income" : "expense"} </span>
         <p className={`text-[15px] font-semibold tabular-nums ${income ? "text-income" : ""}`}>
           {income ? "+" : "−"}
           {formatCents(row.amountCents)}

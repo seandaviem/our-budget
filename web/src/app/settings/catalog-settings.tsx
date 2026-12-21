@@ -68,10 +68,13 @@ export function CatalogSettings({ kind, rows }: { kind: CatalogKind; rows: Catal
               type="button"
               onClick={() => setEditing(row)}
               className="-ml-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={`Edit ${row.name}`}
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[15px] font-medium">{row.name}</span>
+                <span className="block truncate text-[15px] font-medium">
+                  <span className="sr-only">Edit </span>
+                  {row.name}
+                  <span className="sr-only">,</span>
+                </span>
                 <span className="block text-xs text-muted-foreground">{entries(row.entries)}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
