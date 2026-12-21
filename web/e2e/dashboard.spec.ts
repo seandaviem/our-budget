@@ -82,6 +82,13 @@ test("dashboard: periods, big purchases, chart table, targets and paybacks", asy
   const owed = page.getByRole("list", { name: "Owed to you" });
   await expect(owed.getByText("Sam")).toBeVisible();
   await expect(page.getByTestId("stat-owed")).toHaveText("$30.00");
+  // Tapping it opens the entry it came from.
+  await owed.getByRole("button", { name: /Open Concert tickets/ }).click();
+  const entry = page.getByRole("dialog", { name: "Edit entry" });
+  await expect(entry.getByLabel("What was it?")).toHaveValue("Concert tickets");
+  await expect(entry.getByRole("region", { name: "Paybacks" }).getByText("$30.00 from Sam")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(entry).toBeHidden();
   await owed.getByRole("button", { name: /Mark \$30\.00 from Sam/ }).click();
   await expect(page.getByTestId("stat-owed")).toHaveText("$0.00");
   await expect(page.getByText("Nobody owes you anything")).toBeVisible();

@@ -198,7 +198,7 @@ export async function getTransaction(db: Db, ctx: HouseholdContext, id: string) 
 export async function listTransactions(
   db: Db,
   ctx: HouseholdContext,
-  opts: { from?: string; to?: string; limit?: number; id?: string } = {},
+  opts: { from?: string; to?: string; limit?: number; id?: string; ids?: string[] } = {},
 ) {
   return db
     .select({
@@ -232,6 +232,7 @@ export async function listTransactions(
         opts.from ? gte(transaction.date, opts.from) : undefined,
         opts.to ? lte(transaction.date, opts.to) : undefined,
         opts.id ? eq(transaction.id, opts.id) : undefined,
+        opts.ids?.length ? inArray(transaction.id, opts.ids) : undefined,
       ),
     )
     .orderBy(desc(transaction.date), desc(transaction.createdAt))

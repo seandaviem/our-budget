@@ -83,14 +83,17 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       : { from: period.from, to: period.to, title: period.kind === "year" ? (period.current ? "Year to date" : period.from.slice(0, 4)) : "All time" };
   const opts = { includeExcluded: big };
 
-  const [summary, previous, yearAgo, sideSummary, flow, breakdown, owed, recent, categories, paymentMethods, due, tags] = await Promise.all([
+  const [summary, previous, yearAgo, sideSummary, flow, breakdown, [owed, owedEntries], recent, categories, paymentMethods, due, tags] = await Promise.all([
     periodSummary(db, ctx, period.from, period.to, opts),
     period.previous ? periodSummary(db, ctx, period.previous.from, period.previous.to, opts) : null,
     period.yearAgo ? periodSummary(db, ctx, period.yearAgo.from, period.yearAgo.to, opts) : null,
     periodSummary(db, ctx, side.from, side.to, opts),
     cashFlow(db, ctx, chart.from, chart.to, { grain: chart.grain, includeExcluded: big }),
     categoryBreakdown(db, ctx, { from: period.from, to: period.to, anchorMonth: period.anchorMonth, includeExcluded: big }),
-    listOwed(db, ctx),
+    listOwed(db, ctx).then(async (rows) => {
+      const ids = [...new Set(rows.map((r) => r.transactionId))];
+      return [rows, ids.length ? await listTransactions(db, ctx, { ids, limit: 500 }) : []] as const;
+    }),
     listTransactions(db, ctx, { from: period.from, to: period.to, limit: 12 }),
     listCategories(db, ctx),
     listPaymentMethods(db, ctx),
@@ -254,7 +257,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
             <EntryList rows={recent} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} label="Recent entries" />
           </CardContent>
         </Card>
-        <OwedList rows={owed} today={today} />
+        <OwedList rows={owed} entries={owedEntries} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} />
       </div>
     </div>
   );

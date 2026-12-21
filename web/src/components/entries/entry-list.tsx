@@ -29,31 +29,9 @@ type Props = {
  */
 export function EntryList({ rows, today, categories, paymentMethods, tags, label, groupByDay = false }: Props) {
   const [openId, setOpenId] = useState<string | null>(null);
-  const [deleting, startDelete] = useTransition();
   const open = rows.find((r) => r.id === openId) ?? null;
 
   if (rows.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No entries yet. Tap Add entry to log your first one.</p>;
-
-  const remove = (row: TransactionRow) =>
-    startDelete(async () => {
-      const result = await deleteTransactionAction(row.id);
-      if (!result.ok) {
-        toast.error(result.formError ?? "Couldn't delete that entry.");
-        return;
-      }
-      setOpenId(null);
-      toast(`Deleted “${row.title}”`, {
-        duration: 8000,
-        action: {
-          label: "Undo",
-          onClick: async () => {
-            const restored = await restoreTransactionAction(result.data.undoToken);
-            if (restored.ok) toast.success(`Restored “${row.title}”`);
-            else toast.error(restored.formError ?? "Couldn't undo that.");
-          },
-        },
-      });
-    });
 
   const groups = groupByDay ? groupRows(rows) : [{ date: null, rows }];
 
@@ -77,29 +55,63 @@ export function EntryList({ rows, today, categories, paymentMethods, tags, label
           </section>
         ))}
       </div>
-
-      <Sheet open={!!open} onOpenChange={(next) => !next && setOpenId(null)}>
-        {open ? (
-          <SheetContent title="Edit entry" description={`Logged for ${describeDate(open.date, today)}`}>
-            {open.splitGroupId ? (
-              <p className="mb-3 rounded-xl bg-muted px-3 py-2 text-[13px] text-muted-foreground">
-                This is one part of a split purchase. Changes here only affect this part.
-              </p>
-            ) : null}
-            <EntryForm key={open.id} entry={open} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} onDone={() => setOpenId(null)} />
-            {open.paybacks.length > 0 ? <PaybackList paybacks={open.paybacks} /> : null}
-            <Link href={`/add?from=${open.id}`} onClick={() => setOpenId(null)} className={buttonVariants({ variant: "secondary", className: "mt-3 w-full" })}>
-              <Repeat2 className="size-4" aria-hidden="true" />
-              Log again
-            </Link>
-            <Button variant="ghost" className="w-full text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => remove(open)}>
-              <Trash2 className="size-4" aria-hidden="true" />
-              {deleting ? "Deleting…" : "Delete entry"}
-            </Button>
-          </SheetContent>
-        ) : null}
-      </Sheet>
+      <EntrySheet entry={open} onClose={() => setOpenId(null)} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} />
     </>
+  );
+}
+
+type SheetProps = Omit<Props, "rows" | "label" | "groupByDay"> & { entry: TransactionRow | null; onClose: () => void };
+
+/**
+ * One entry in a sheet: edit it, see and settle who owes you for it, log it
+ * again, or delete it (undoable from the toast for a little while).
+ */
+export function EntrySheet({ entry: open, onClose, today, categories, paymentMethods, tags }: SheetProps) {
+  const [deleting, startDelete] = useTransition();
+
+  const remove = (row: TransactionRow) =>
+    startDelete(async () => {
+      const result = await deleteTransactionAction(row.id);
+      if (!result.ok) {
+        toast.error(result.formError ?? "Couldn't delete that entry.");
+        return;
+      }
+      onClose();
+      toast(`Deleted “${row.title}”`, {
+        duration: 8000,
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            const restored = await restoreTransactionAction(result.data.undoToken);
+            if (restored.ok) toast.success(`Restored “${row.title}”`);
+            else toast.error(restored.formError ?? "Couldn't undo that.");
+          },
+        },
+      });
+    });
+
+  return (
+    <Sheet open={!!open} onOpenChange={(next) => !next && onClose()}>
+      {open ? (
+        <SheetContent title="Edit entry" description={`Logged for ${describeDate(open.date, today)}`}>
+          {open.splitGroupId ? (
+            <p className="mb-3 rounded-xl bg-muted px-3 py-2 text-[13px] text-muted-foreground">
+              This is one part of a split purchase. Changes here only affect this part.
+            </p>
+          ) : null}
+          <EntryForm key={open.id} entry={open} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} onDone={onClose} />
+          {open.paybacks.length > 0 ? <PaybackList paybacks={open.paybacks} /> : null}
+          <Link href={`/add?from=${open.id}`} onClick={onClose} className={buttonVariants({ variant: "secondary", className: "mt-3 w-full" })}>
+            <Repeat2 className="size-4" aria-hidden="true" />
+            Log again
+          </Link>
+          <Button variant="ghost" className="w-full text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => remove(open)}>
+            <Trash2 className="size-4" aria-hidden="true" />
+            {deleting ? "Deleting…" : "Delete entry"}
+          </Button>
+        </SheetContent>
+      ) : null}
+    </Sheet>
   );
 }
 
