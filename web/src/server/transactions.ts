@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, ilike, inArray, isNotNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
 import { category, paymentMethod, person, recurringRule, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
 import type { Db } from "@/db/types";
 import { monthBounds, nextOccurrence } from "@/lib/dates";
-import type { TransactionInput, TransactionUpdate } from "@/lib/validation/schemas";
+import type { EntryFilters } from "@/lib/filters";
+import type { BulkEntry, TransactionInput, TransactionUpdate } from "@/lib/validation/schemas";
 import { inHousehold, isForeignKeyViolation, NotFoundError, type HouseholdContext } from "./scope";
 
 function translate(error: unknown): never {
@@ -195,10 +196,33 @@ export async function getTransaction(db: Db, ctx: HouseholdContext, id: string) 
   return row ?? null;
 }
 
+/** The WHERE conditions for a set of Activity filters (the household is added by the caller). */
+function filterConditions(f: EntryFilters): (SQL | undefined)[] {
+  const words = f.q ? `%${f.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  return [
+    f.from ? gte(transaction.date, f.from) : undefined,
+    f.to ? lte(transaction.date, f.to) : undefined,
+    f.type ? eq(transaction.type, f.type) : undefined,
+    f.categoryId ? eq(transaction.categoryId, f.categoryId) : undefined,
+    f.paymentMethodId ? eq(transaction.paymentMethodId, f.paymentMethodId) : undefined,
+    words ? or(ilike(transaction.title, words), ilike(transaction.notes, words)) : undefined,
+    f.tagId
+      ? exists(
+          sql`(select 1 from ${transactionTag} where ${transactionTag.transactionId} = ${transaction.id} and ${transactionTag.tagId} = ${f.tagId})`,
+        )
+      : undefined,
+    f.owed
+      ? exists(
+          sql`(select 1 from ${reimbursement} where ${reimbursement.transactionId} = ${transaction.id} and ${reimbursement.status} = 'expected')`,
+        )
+      : undefined,
+  ];
+}
+
 export async function listTransactions(
   db: Db,
   ctx: HouseholdContext,
-  opts: { from?: string; to?: string; limit?: number; id?: string; ids?: string[] } = {},
+  opts: EntryFilters & { limit?: number; offset?: number; id?: string; ids?: string[] } = {},
 ) {
   return db
     .select({
@@ -229,14 +253,53 @@ export async function listTransactions(
       inHousehold(
         transaction,
         ctx,
-        opts.from ? gte(transaction.date, opts.from) : undefined,
-        opts.to ? lte(transaction.date, opts.to) : undefined,
+        ...filterConditions(opts),
         opts.id ? eq(transaction.id, opts.id) : undefined,
         opts.ids?.length ? inArray(transaction.id, opts.ids) : undefined,
       ),
     )
     .orderBy(desc(transaction.date), desc(transaction.createdAt))
-    .limit(Math.min(opts.limit ?? 50, 500));
+    .limit(Math.min(opts.limit ?? 50, 50_000))
+    .offset(opts.offset ?? 0);
+}
+
+
+/** Logs many plain entries at once (the bulk-entry grid), all or none. */
+export async function createTransactions(db: Db, ctx: HouseholdContext, entries: BulkEntry[]) {
+  try {
+    const rows = await db
+      .insert(transaction)
+      .values(
+        entries.map((e) => ({
+          householdId: ctx.householdId,
+          type: e.type,
+          date: e.date,
+          title: e.title,
+          notes: e.notes,
+          amountCents: e.amount,
+          categoryId: e.categoryId,
+          paymentMethodId: e.paymentMethodId,
+          createdBy: ctx.userId,
+        })),
+      )
+      .returning({ id: transaction.id });
+    return { count: rows.length };
+  } catch (error) {
+    translate(error);
+  }
+}
+
+/** How many entries match the filters, and what they add up to. */
+export async function summarizeTransactions(db: Db, ctx: HouseholdContext, filters: EntryFilters) {
+  const [row] = await db
+    .select({
+      count: sql<string>`count(*)`.mapWith(Number),
+      spentCents: sql<string>`coalesce(sum(${transaction.amountCents}) filter (where ${transaction.type} = 'expense'), 0)`.mapWith(Number),
+      incomeCents: sql<string>`coalesce(sum(${transaction.amountCents}) filter (where ${transaction.type} = 'income'), 0)`.mapWith(Number),
+    })
+    .from(transaction)
+    .where(inHousehold(transaction, ctx, ...filterConditions(filters)));
+  return row;
 }
 
 export type PaybackRow = { id: string; amountCents: number; status: "expected" | "received"; personName: string | null };

@@ -11,6 +11,7 @@ import { createUndoToken, readUndoToken } from "@/lib/undo-token";
 import { type ActionResult, failure, validationFailure } from "@/lib/validation/action-result";
 import { parseAmountToCents } from "@/lib/money";
 import {
+  bulkEntries,
   formDataToObject,
   householdInput,
   recurringRuleInput,
@@ -27,13 +28,23 @@ import {
   skipRecurring,
   updateRecurringRule,
 } from "@/server/recurring";
-import { seedStarterCatalog } from "@/server/catalog";
+import {
+  type CatalogKind,
+  createCategory,
+  createPaymentMethod,
+  mergeCatalogItems,
+  renameCatalogItem,
+  reorderCatalog,
+  seedStarterCatalog,
+  setCatalogArchived,
+} from "@/server/catalog";
 import { setTagExcluded, setTargets } from "@/server/insights";
 import { isUniqueViolation, NotFoundError } from "@/server/scope";
 import { requireHousehold, requireUser } from "@/server/session";
 import {
   createTag,
   createTransaction,
+  createTransactions,
   type DeletedTransaction,
   deletePayback,
   deleteTransaction,
@@ -302,4 +313,92 @@ export async function setTagExcludedAction(id: string, excluded: boolean): Promi
   }
   refresh();
   return { ok: true, data: undefined };
+}
+
+/* ---------- Categories and cards (Settings) ---------- */
+
+const catalogKind = z.enum(["category", "card"]);
+const catalogName = z.string().trim().min(1, "Enter a name").max(60, "Use 60 characters or fewer");
+const catalogLabel = (kind: CatalogKind) => (kind === "category" ? "category" : "card");
+
+export async function createCatalogItemAction(kind: CatalogKind, name: string): Promise<ActionResult<{ id: string }>> {
+  const parsed = z.object({ kind: catalogKind, name: catalogName }).safeParse({ kind, name });
+  if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Enter a name.");
+  const ctx = await requireHousehold();
+  const input = { name: parsed.data.name, icon: parsed.data.kind === "category" ? "receipt" : "credit-card", parentId: null };
+  const row = parsed.data.kind === "category" ? await createCategory(db, ctx, input) : await createPaymentMethod(db, ctx, input);
+  refresh();
+  return { ok: true, data: { id: row.id } };
+}
+
+export async function renameCatalogItemAction(kind: CatalogKind, id: string, name: string): Promise<ActionResult> {
+  const parsed = z.object({ kind: catalogKind, id: ruleId, name: catalogName }).safeParse({ kind, id, name });
+  if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Enter a name.");
+  const ctx = await requireHousehold();
+  try {
+    await renameCatalogItem(db, ctx, parsed.data.kind, parsed.data.id, parsed.data.name);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function setCatalogArchivedAction(kind: CatalogKind, id: string, archived: boolean): Promise<ActionResult> {
+  const parsed = z.object({ kind: catalogKind, id: ruleId, archived: z.boolean() }).safeParse({ kind, id, archived });
+  if (!parsed.success) return failure("Unknown item.");
+  const ctx = await requireHousehold();
+  try {
+    await setCatalogArchived(db, ctx, parsed.data.kind, parsed.data.id, parsed.data.archived);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function reorderCatalogAction(kind: CatalogKind, ids: string[]): Promise<ActionResult> {
+  const parsed = z.object({ kind: catalogKind, ids: z.array(ruleId).max(500) }).safeParse({ kind, ids });
+  if (!parsed.success) return failure("Couldn't save that order.");
+  const ctx = await requireHousehold();
+  await reorderCatalog(db, ctx, parsed.data.kind, parsed.data.ids);
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function mergeCatalogItemsAction(kind: CatalogKind, fromId: string, intoId: string): Promise<ActionResult<{ moved: number }>> {
+  const parsed = z
+    .object({ kind: catalogKind, fromId: ruleId, intoId: ruleId })
+    .refine((v) => v.fromId !== v.intoId, "Pick a different one to merge into")
+    .safeParse({ kind, fromId, intoId });
+  if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? `Pick a ${catalogLabel(kind)} to merge into.`);
+  const ctx = await requireHousehold();
+  try {
+    const result = await mergeCatalogItems(db, ctx, parsed.data.kind, parsed.data.fromId, parsed.data.intoId);
+    refresh();
+    return { ok: true, data: result };
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+}
+
+/**
+ * Saves the bulk-entry grid. Either every row saves or none do; errors come back
+ * keyed by row, like "3.amount".
+ */
+export async function createTransactionsAction(rows: unknown[]): Promise<ActionResult<{ count: number }>> {
+  const parsed = bulkEntries.safeParse(rows);
+  if (!parsed.success) return validationFailure(parsed.error);
+  const ctx = await requireHousehold();
+  try {
+    const result = await createTransactions(db, ctx, parsed.data);
+    refresh();
+    return { ok: true, data: result };
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure("A category or card isn't available any more. Reload and try again.");
+    throw error;
+  }
 }

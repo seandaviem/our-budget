@@ -10,6 +10,8 @@ export const metadata: Metadata = {
   title: { default: "Our Budget", template: "%s · Our Budget" },
   description: "Our family budget",
   robots: { index: false, follow: false },
+  applicationName: "Our Budget",
+  appleWebApp: { capable: true, title: "Budget", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

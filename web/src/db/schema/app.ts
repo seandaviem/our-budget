@@ -78,6 +78,7 @@ export const paymentMethod = pgTable(
     householdId: householdId(),
     name: text("name").notNull(),
     icon: text("icon").notNull().default("credit-card"),
+    sortOrder: integer("sort_order").notNull().default(0),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     legacyId: integer("legacy_id"),
     ...timestamps(),
