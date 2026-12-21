@@ -53,15 +53,18 @@ export function CategoryTable({
   rows,
   months,
   periodLabel,
+  slugs,
   linkQuery = "",
 }: {
   rows: CategoryRow[];
   months: number;
   periodLabel: string;
+  /** Each category's URL name, like "dining" for /dashboard/dining. */
+  slugs: Record<string, string>;
   /** Kept on each category's link (period, card, big purchases), like "?month=2026-11". */
   linkQuery?: string;
 }) {
-  const href = (id: string) => `/dashboard/category/${id}${linkQuery}`;
+  const href = (id: string) => `/dashboard/${slugs[id] ?? id}${linkQuery}`;
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const scaled = (t: number | null) => (t === null ? null : t * months);

@@ -47,7 +47,7 @@ test("dashboard: top spending, card filter, and a category's own page", async ({
 
   // Open a category.
   await page.getByRole("link", { name: /^Groceries/ }).filter({ visible: true }).first().click();
-  await expect(page).toHaveURL(/\/dashboard\/category\//);
+  await expect(page).toHaveURL(/\/dashboard\/groceries(\?|$)/);
   await expect(page.getByTestId("cat-total")).toHaveText("$180.00");
   await expect(page.getByTestId("cat-count")).toHaveText("3");
   const items = page.getByRole("list", { name: "Top items in Groceries" });

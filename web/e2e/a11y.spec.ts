@@ -40,7 +40,7 @@ for (const scheme of ["light", "dark"] as const) {
 
     await page.goto("/dashboard");
     await page.getByRole("link", { name: /^Groceries/ }).filter({ visible: true }).first().click();
-    await expect(page).toHaveURL(/\/dashboard\/category\//);
+    await expect(page).toHaveURL(/\/dashboard\/groceries(\?|$)/);
     await page.waitForLoadState("networkidle");
     await audit(page, "category page");
 

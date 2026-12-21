@@ -1,7 +1,7 @@
 import { ArrowLeft, List } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import { AppHeader } from "@/components/app/app-header";
 import { BigPurchaseToggle } from "@/components/dashboard/big-purchase-toggle";
@@ -19,6 +19,7 @@ import { filtersToQuery } from "@/lib/filters";
 import { toFlowPoints } from "@/lib/flow-points";
 import { formatCents } from "@/lib/money";
 import { chartRange, monthPace, periodTitle, resolvePeriod } from "@/lib/periods";
+import { categorySlugs } from "@/lib/slugs";
 import { cn } from "@/lib/utils";
 import { listCategories, listPaymentMethods } from "@/server/catalog";
 import { biggestPurchaseIds, cashFlow, categoryBreakdown, categoryInfo, firstEntryDate, periodSummary, spendingByCard, topItems } from "@/server/insights";
@@ -28,9 +29,16 @@ import { listTags, listTransactions, summarizeTransactions } from "@/server/tran
 export const metadata: Metadata = { title: "Category" };
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
-type Params = Promise<{ id: string }>;
+type Params = Promise<{ category: string }>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function queryString(search: Record<string, string | string[] | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(search)) for (const one of [v].flat()) if (one !== undefined) q.append(k, one);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
 
 function pctChange(current: number, previous: number): string | null {
   if (previous <= 0) return null;
@@ -39,26 +47,32 @@ function pctChange(current: number, previous: number): string | null {
 }
 
 async function CategoryDetail({ params, searchParams }: { params: Params; searchParams: Search }) {
-  const { id } = await params;
-  if (!UUID.test(id)) notFound();
+  const { category: slug } = await params;
   const ctx = await requireHousehold();
-  const view = readView(await searchParams);
+  const search = await searchParams;
+  const view = readView(search);
   const today = todayIn();
+  const allCategories = await listCategories(db, ctx, { includeArchived: true });
+  const slugs = categorySlugs(allCategories);
+  // Older links used the category's id; send those to its name.
+  if (UUID.test(slug) && slugs.has(slug)) redirect(`/dashboard/${slugs.get(slug)}${queryString(search)}`);
+  const id = [...slugs].find(([, s]) => s === decodeURIComponent(slug).toLowerCase())?.[0];
+  if (!id) notFound();
   const [info, first] = await Promise.all([categoryInfo(db, ctx, id), firstEntryDate(db, ctx)]);
   if (!info) notFound();
+  const categories = allCategories.filter((c) => !c.archivedAt);
 
   const period = resolvePeriod({ period: view.period, month: view.month, year: view.year }, today, first);
   const chart = chartRange(period, today);
   const scope = { categoryId: id, paymentMethodId: view.card ?? null, includeExcluded: view.big };
 
-  const [summary, previous, flow, breakdown, cards, paymentMethods, categories, tags] = await Promise.all([
+  const [summary, previous, flow, breakdown, cards, paymentMethods, tags] = await Promise.all([
     periodSummary(db, ctx, period.from, period.to, scope),
     period.previous ? periodSummary(db, ctx, period.previous.from, period.previous.to, scope) : null,
     cashFlow(db, ctx, chart.from, chart.to, { grain: chart.grain, ...scope }),
     categoryBreakdown(db, ctx, { from: period.from, to: period.to, anchorMonth: period.anchorMonth, includeExcluded: view.big, paymentMethodId: view.card }),
     listPaymentMethods(db, ctx, { includeArchived: true }),
     listPaymentMethods(db, ctx),
-    listCategories(db, ctx),
     listTags(db, ctx),
   ]);
 
@@ -81,7 +95,7 @@ async function CategoryDetail({ params, searchParams }: { params: Params; search
   const average = row?.averageCents ?? null;
   const pace = !income && period.kind === "month" ? monthPace(totalCents, today, period.anchorMonth) : null;
   const title = periodTitle(period);
-  const base = `/dashboard/category/${id}`;
+  const base = `/dashboard/${slugs.get(id)}`;
   const keep = { big: view.big, card: view.card };
   const currentPeriodParams = period.kind === "year" ? `period=year&year=${period.from.slice(0, 4)}` : period.kind === "all" ? "period=all" : period.current ? null : `month=${period.from.slice(0, 7)}`;
   const dashboardHref = viewHref("/dashboard", currentPeriodParams, keep);

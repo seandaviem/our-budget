@@ -20,6 +20,7 @@ import { filtersToQuery } from "@/lib/filters";
 import { toFlowPoints } from "@/lib/flow-points";
 import { formatCents } from "@/lib/money";
 import { chartRange, monthPace, periodTitle, resolvePeriod, type Period } from "@/lib/periods";
+import { categorySlugs } from "@/lib/slugs";
 import { cn } from "@/lib/utils";
 import { listCategories, listPaymentMethods } from "@/server/catalog";
 import { cashFlow, categoryBreakdown, firstEntryDate, listOwed, periodSummary, topItems, type CategoryRow } from "@/server/insights";
@@ -74,7 +75,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       : { from: period.from, to: period.to, title: period.kind === "year" ? (period.current ? "Year to date" : period.from.slice(0, 4)) : "All time" };
   const opts = { includeExcluded: big, paymentMethodId: card ?? null };
 
-  const [summary, previous, yearAgo, sideSummary, flow, breakdown, [owed, owedEntries], recent, categories, paymentMethods, due, tags, top] = await Promise.all([
+  const [summary, previous, yearAgo, sideSummary, flow, breakdown, [owed, owedEntries], recent, allCategories, paymentMethods, due, tags, top] = await Promise.all([
     periodSummary(db, ctx, period.from, period.to, opts),
     period.previous ? periodSummary(db, ctx, period.previous.from, period.previous.to, opts) : null,
     period.yearAgo ? periodSummary(db, ctx, period.yearAgo.from, period.yearAgo.to, opts) : null,
@@ -86,12 +87,13 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
       return [rows, ids.length ? await listTransactions(db, ctx, { ids, limit: 500 }) : []] as const;
     }),
     listTransactions(db, ctx, { from: period.from, to: period.to, paymentMethodId: card, limit: 12 }),
-    listCategories(db, ctx),
+    listCategories(db, ctx, { includeArchived: true }),
     listPaymentMethods(db, ctx),
     listDueRules(db, ctx, today),
     listTags(db, ctx),
     topItems(db, ctx, { from: period.from, to: period.to, ...opts }, 6),
   ]);
+  const categories = allCategories.filter((c) => !c.archivedAt);
 
   const compare = (pick: (s: NonNullable<typeof previous>) => number, current: number) => {
     if (period.kind === "all") return `About ${formatCents(Math.round(current / Math.max(period.months, 1)))} a month`;
@@ -207,6 +209,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
             rows={breakdown}
             months={period.months}
             periodLabel={period.kind === "month" ? "" : period.months === 1 ? "1 month" : `${period.months} months`}
+            slugs={Object.fromEntries(categorySlugs(allCategories))}
             linkQuery={categoryQuery}
           />
         </div>
