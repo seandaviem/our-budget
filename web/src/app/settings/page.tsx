@@ -4,9 +4,12 @@ import { AppHeader } from "@/components/app/app-header";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db/client";
+import { type CatalogKind, listCatalogForSettings } from "@/server/catalog";
 import { requireHousehold, requireUser } from "@/server/session";
 import { listTags } from "@/server/transactions";
 import { AccountActions } from "./account-actions";
+import { CatalogSettings } from "./catalog-settings";
+import { InstallApp } from "./install-app";
 import { TagSettings } from "./tag-settings";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -22,6 +25,26 @@ async function Account() {
       </CardHeader>
       <CardContent>
         <AccountActions />
+      </CardContent>
+    </Card>
+  );
+}
+
+async function Catalog({ kind }: { kind: CatalogKind }) {
+  const ctx = await requireHousehold();
+  const rows = await listCatalogForSettings(db, ctx, kind);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{kind === "category" ? "Categories" : "Cards"}</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          {kind === "category"
+            ? "The order here is the order you pick from when adding an entry."
+            : "The cards and accounts you pay with, in the order you pick from."}
+        </p>
+      </CardHeader>
+      <CardContent>
+        <CatalogSettings kind={kind} rows={rows} />
       </CardContent>
     </Card>
   );
@@ -60,6 +83,21 @@ export default function SettingsPage() {
             <ThemeToggle />
           </CardContent>
         </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Install on your phone</CardTitle>
+            <p className="text-sm text-muted-foreground">Open it from your home screen like any other app, full screen.</p>
+          </CardHeader>
+          <CardContent>
+            <InstallApp />
+          </CardContent>
+        </Card>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+          <Catalog kind="category" />
+        </Suspense>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
+          <Catalog kind="card" />
+        </Suspense>
         <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
           <Tags />
         </Suspense>

@@ -59,6 +59,10 @@ export const transactionInput = transactionFields
 export type TransactionInput = z.infer<typeof transactionInput>;
 
 export const transactionUpdate = transactionFields.extend({ id });
+
+/** Rows from the bulk-entry grid: plain entries, no splits or paybacks. */
+export const bulkEntries = z.array(transactionFields.omit({ tagIds: true })).min(1, "Add at least one entry").max(200, "Save 200 or fewer at a time");
+export type BulkEntry = z.infer<typeof bulkEntries>[number];
 export type TransactionUpdate = z.infer<typeof transactionUpdate>;
 
 export const tagName = name("Tag", 40);
