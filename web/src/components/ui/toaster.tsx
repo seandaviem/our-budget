@@ -8,8 +8,10 @@ export function Toaster() {
   return (
     <Sonner
       theme={resolvedTheme === "dark" ? "dark" : "light"}
-      position="top-center"
-      offset={{ top: "calc(env(safe-area-inset-top) + 0.75rem)" }}
+      // Bottom, above the phone tab bar: in thumb reach for Undo, and clear of the form's top controls.
+      position="bottom-center"
+      offset={{ bottom: "1.5rem" }}
+      mobileOffset={{ bottom: "calc(env(safe-area-inset-bottom) + 5rem)" }}
       toastOptions={{ classNames: { toast: "glass-panel !rounded-xl" } }}
     />
   );

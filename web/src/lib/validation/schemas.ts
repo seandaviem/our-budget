@@ -40,12 +40,15 @@ export const transactionInput = transactionFields
     splits: jsonList(splitLine, 12).default([]),
     /** Money someone will pay (or has paid) back for this purchase. */
     paybacks: jsonList(paybackLine, 12).default([]),
+    /** Also set this up as a recurring entry, next due one cadence after this date. */
+    repeat: z.union([z.literal(""), cadence]).optional().transform((v) => (v ? v : null)),
   })
   .superRefine((t, ctx) => {
     if (t.splits.length === 1) ctx.addIssue({ code: "custom", path: ["splits"], message: "A split needs at least two parts" });
     if (t.splits.length > 1 && t.splits.reduce((sum, s) => sum + s.amount, 0) !== t.amount) {
       ctx.addIssue({ code: "custom", path: ["splits"], message: "The parts must add up to the amount" });
     }
+    if (t.repeat && t.splits.length > 1) ctx.addIssue({ code: "custom", path: ["repeat"], message: "A split entry can't repeat yet" });
     if (t.paybacks.length > 0 && t.type !== "expense") {
       ctx.addIssue({ code: "custom", path: ["paybacks"], message: "Paybacks only go on expenses" });
     }
@@ -78,22 +81,30 @@ export const householdInput = z.object({
 });
 export type HouseholdInput = z.infer<typeof householdInput>;
 
-export const recurringRuleInput = z
-  .object({
-    title: name("Title", 120),
-    type: transactionType,
-    amount: amountCents,
-    categoryId: id,
-    paymentMethodId: optionalId,
-    cadence,
-    interval: z.coerce.number().int().min(1).max(99).default(1),
-    startDate: isoDate,
-    endDate: z.union([z.literal(""), z.null(), z.undefined(), isoDate]).transform((v) => (v ? v : null)),
-  })
-  .refine((r) => !r.endDate || r.endDate >= r.startDate, {
-    message: "End date must be on or after the start date",
-    path: ["endDate"],
-  });
+/** A checkbox: "on" (or "true") when ticked, missing when not. */
+const checkbox = z
+  .union([z.literal("on"), z.literal("true"), z.literal("false"), z.boolean(), z.undefined()])
+  .transform((v) => v === true || v === "on" || v === "true");
+
+const recurringRuleFields = z.object({
+  title: name("Title", 120),
+  type: transactionType,
+  amount: amountCents,
+  categoryId: id,
+  paymentMethodId: optionalId,
+  cadence,
+  interval: z.coerce.number().int().min(1, "Enter 1 or more").max(99, "Enter 99 or less").default(1),
+  /** The first date it comes due (for an existing rule: the next one). */
+  startDate: isoDate,
+  endDate: z.union([z.literal(""), z.null(), isoDate]).optional().transform((v) => (v ? v : null)),
+  amountVaries: checkbox.default(false),
+});
+const endAfterStart = { message: "End date must be on or after the next date", path: ["endDate"] };
+
+export const recurringRuleInput = recurringRuleFields.refine((r) => !r.endDate || r.endDate >= r.startDate, endAfterStart);
+export const recurringRuleUpdate = recurringRuleFields.extend({ id }).refine((r) => !r.endDate || r.endDate >= r.startDate, endAfterStart);
+export type RecurringRuleUpdate = z.infer<typeof recurringRuleUpdate>;
+
 export type RecurringRuleInput = z.infer<typeof recurringRuleInput>;
 
 export const reimbursementInput = z.object({

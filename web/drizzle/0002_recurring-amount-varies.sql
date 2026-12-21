@@ -1,0 +1,1 @@
+ALTER TABLE "recurring_rule" ADD COLUMN "amount_varies" boolean DEFAULT false NOT NULL;

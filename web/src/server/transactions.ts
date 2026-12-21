@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, notExists, sql } from "drizzle-orm";
-import { category, paymentMethod, person, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
+import { category, paymentMethod, person, recurringRule, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
 import type { Db } from "@/db/types";
-import { monthBounds } from "@/lib/dates";
+import { monthBounds, nextOccurrence } from "@/lib/dates";
 import type { TransactionInput, TransactionUpdate } from "@/lib/validation/schemas";
 import { inHousehold, isForeignKeyViolation, NotFoundError, type HouseholdContext } from "./scope";
 
@@ -12,7 +12,7 @@ function translate(error: unknown): never {
 }
 
 /** What `createTransaction` takes: an entry, optionally split across categories and with paybacks. */
-export type NewEntry = Omit<TransactionInput, "splits" | "paybacks"> & Partial<Pick<TransactionInput, "splits" | "paybacks">>;
+export type NewEntry = Omit<TransactionInput, "splits" | "paybacks" | "repeat"> & Partial<Pick<TransactionInput, "splits" | "paybacks" | "repeat">>;
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -41,6 +41,27 @@ export async function createTransaction(db: Db, ctx: HouseholdContext, input: Ne
   const splitGroupId = splits.length > 1 ? crypto.randomUUID() : null;
   try {
     return await db.transaction(async (tx) => {
+      // "Repeats": set up the rule first so this entry counts as its first occurrence.
+      let recurringRuleId: string | null = null;
+      if (input.repeat && parts.length === 1) {
+        const [rule] = await tx
+          .insert(recurringRule)
+          .values({
+            householdId: ctx.householdId,
+            title: input.title,
+            type: input.type,
+            amountCents: input.amount,
+            categoryId: input.categoryId,
+            paymentMethodId: input.paymentMethodId,
+            cadence: input.repeat,
+            interval: 1,
+            anchorDay: Number(input.date.slice(8, 10)),
+            nextDueDate: nextOccurrence(input.date, input.repeat, 1, Number(input.date.slice(8, 10))),
+            createdBy: ctx.userId,
+          })
+          .returning({ id: recurringRule.id });
+        recurringRuleId = rule.id;
+      }
       const rows = await tx
         .insert(transaction)
         .values(
@@ -55,6 +76,7 @@ export async function createTransaction(db: Db, ctx: HouseholdContext, input: Ne
             paymentMethodId: input.paymentMethodId,
             createdBy: ctx.userId,
             splitGroupId,
+            recurringRuleId,
           })),
         )
         .returning({ id: transaction.id });

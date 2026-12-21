@@ -9,7 +9,24 @@ import { auth } from "@/lib/auth";
 import { serverEnv } from "@/lib/env";
 import { createUndoToken, readUndoToken } from "@/lib/undo-token";
 import { type ActionResult, failure, validationFailure } from "@/lib/validation/action-result";
-import { formDataToObject, householdInput, tagName, transactionInput, transactionUpdate } from "@/lib/validation/schemas";
+import { parseAmountToCents } from "@/lib/money";
+import {
+  formDataToObject,
+  householdInput,
+  recurringRuleInput,
+  recurringRuleUpdate,
+  tagName,
+  transactionInput,
+  transactionUpdate,
+} from "@/lib/validation/schemas";
+import {
+  confirmRecurring,
+  createRecurringRule,
+  deleteRecurringRule,
+  setRecurringActive,
+  skipRecurring,
+  updateRecurringRule,
+} from "@/server/recurring";
 import { seedStarterCatalog } from "@/server/catalog";
 import { isUniqueViolation, NotFoundError } from "@/server/scope";
 import { requireHousehold, requireUser } from "@/server/session";
@@ -143,4 +160,104 @@ export async function createTagAction(name: string): Promise<ActionResult<{ id: 
   const ctx = await requireHousehold();
   const row = await createTag(db, ctx, parsed.data);
   return { ok: true, data: { id: row.id, name: row.name } };
+}
+
+const GONE = "That item changed since you opened this page. Reload to see the latest.";
+
+export async function createRecurringRuleAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = recurringRuleInput.safeParse(formDataToObject(formData));
+  if (!parsed.success) return validationFailure(parsed.error);
+  const ctx = await requireHousehold();
+  try {
+    await createRecurringRule(db, ctx, parsed.data);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure("That category or payment method isn't available. Reload and try again.");
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function updateRecurringRuleAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = recurringRuleUpdate.safeParse(formDataToObject(formData));
+  if (!parsed.success) return validationFailure(parsed.error);
+  const ctx = await requireHousehold();
+  try {
+    await updateRecurringRule(db, ctx, parsed.data);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+const ruleId = z.string().uuid();
+const dueDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export async function setRecurringActiveAction(id: string, active: boolean): Promise<ActionResult> {
+  const parsed = z.object({ id: ruleId, active: z.boolean() }).safeParse({ id, active });
+  if (!parsed.success) return failure("Unknown recurring item.");
+  const ctx = await requireHousehold();
+  try {
+    await setRecurringActive(db, ctx, parsed.data.id, parsed.data.active);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function deleteRecurringRuleAction(id: string): Promise<ActionResult> {
+  const parsed = ruleId.safeParse(id);
+  if (!parsed.success) return failure("Unknown recurring item.");
+  const ctx = await requireHousehold();
+  try {
+    await deleteRecurringRule(db, ctx, parsed.data);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+const dueItem = z.object({ id: ruleId, dueDate, amount: z.string().max(20) });
+type DueItem = z.infer<typeof dueItem>;
+
+/** Logs due recurring items, each with the amount shown on the review screen. */
+export async function logRecurringAction(items: DueItem[]): Promise<ActionResult<{ logged: number }>> {
+  const parsed = z.array(dueItem).min(1).max(100).safeParse(items);
+  if (!parsed.success) return failure("Nothing to log.");
+  const withCents = parsed.data.map((item) => ({ ...item, cents: parseAmountToCents(item.amount) }));
+  const bad = withCents.find((item) => !item.cents);
+  if (bad) return failure("Enter an amount greater than zero for each item.");
+  const ctx = await requireHousehold();
+  let logged = 0;
+  for (const item of withCents) {
+    try {
+      await confirmRecurring(db, ctx, item.id, { amountCents: item.cents!, dueDate: item.dueDate });
+      logged += 1;
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error;
+    }
+  }
+  refresh();
+  if (logged === 0) return failure(GONE);
+  return { ok: true, data: { logged } };
+}
+
+export async function skipRecurringAction(id: string, due: string): Promise<ActionResult> {
+  const parsed = z.object({ id: ruleId, dueDate }).safeParse({ id, dueDate: due });
+  if (!parsed.success) return failure("Unknown recurring item.");
+  const ctx = await requireHousehold();
+  try {
+    await skipRecurring(db, ctx, parsed.data.id, parsed.data.dueDate);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
 }
