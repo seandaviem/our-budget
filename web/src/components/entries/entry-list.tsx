@@ -30,7 +30,7 @@ export function EntryList({ rows, today, categories, paymentMethods, label, grou
   const [deleting, startDelete] = useTransition();
   const open = rows.find((r) => r.id === openId) ?? null;
 
-  if (rows.length === 0) return <p className="text-sm text-muted-foreground">No entries yet. Add your first one.</p>;
+  if (rows.length === 0) return <p className="py-6 text-center text-sm text-muted-foreground">No entries yet. Tap Add entry to log your first one.</p>;
 
   const remove = (row: TransactionRow) =>
     startDelete(async () => {
@@ -61,11 +61,11 @@ export function EntryList({ rows, today, categories, paymentMethods, label, grou
         {groups.map((group) => (
           <section key={group.date ?? "all"} aria-label={group.date ? describeDate(group.date, today) : undefined}>
             {group.date ? (
-              <h3 className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-10 -mx-1 bg-card/95 px-1 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              <h3 className="px-1 pb-1 pt-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {describeDate(group.date, today)}
               </h3>
             ) : null}
-            <ul className="divide-y" aria-label={group.date ? undefined : label}>
+            <ul className="divide-y divide-border" aria-label={group.date ? undefined : label}>
               {group.rows.map((row) => (
                 <li key={row.id}>
                   <EntryRow row={row} today={today} showDate={!groupByDay} onOpen={() => setOpenId(row.id)} />
@@ -79,7 +79,7 @@ export function EntryList({ rows, today, categories, paymentMethods, label, grou
       <Sheet open={!!open} onOpenChange={(next) => !next && setOpenId(null)}>
         {open ? (
           <SheetContent title="Edit entry" description={`Logged for ${describeDate(open.date, today)}`}>
-            <EntryForm key={open.id} entry={open} today={today} categories={categories} paymentMethods={paymentMethods} onSaved={() => setOpenId(null)} />
+            <EntryForm key={open.id} entry={open} today={today} categories={categories} paymentMethods={paymentMethods} onDone={() => setOpenId(null)} />
             <Button variant="ghost" className="w-full text-destructive hover:bg-destructive/10" disabled={deleting} onClick={() => remove(open)}>
               <Trash2 className="size-4" aria-hidden="true" />
               {deleting ? "Deleting…" : "Delete entry"}
@@ -99,24 +99,24 @@ function EntryRow({ row, today, showDate, onOpen }: { row: TransactionRow; today
       type="button"
       onClick={onOpen}
       aria-label={`${row.title}, ${income ? "income" : "expense"} ${formatCents(row.amountCents)}. Open to edit`}
-      className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-3 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-xl px-2 py-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{row.title}</p>
-        <p className="truncate text-xs text-muted-foreground">
+        <p className="truncate text-[15px] font-semibold">{row.title}</p>
+        <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
           {showDate ? `${describeDate(row.date, today)} · ` : ""}
           {row.categoryName}
           {row.paymentMethodName ? ` · ${row.paymentMethodName}` : ""}
         </p>
         {row.notes ? (
-          <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
-            <StickyNote className="mt-px size-3 shrink-0" aria-hidden="true" />
+          <p className="mt-1 flex items-start gap-1.5 text-[13px] text-muted-foreground">
+            <StickyNote className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             <span className="line-clamp-2">{row.notes}</span>
           </p>
         ) : null}
       </div>
       <div className="text-right">
-        <p className={`font-medium tabular-nums ${income ? "text-income" : ""}`}>
+        <p className={`text-[15px] font-semibold tabular-nums ${income ? "text-income" : ""}`}>
           {income ? "+" : "−"}
           {formatCents(row.amountCents)}
         </p>

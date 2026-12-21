@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, ListOrdered, Settings } from "lucide-react";
+import { LayoutDashboard, ListOrdered, Plus, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -16,17 +16,17 @@ function useActive() {
   return (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Links in the top bar on wider screens. */
+/** Pill links in the top bar on wider screens; the current page is the dark pill. */
 export function TopNavLinks() {
   const isActive = useActive();
   return (
-    <div className="ml-auto hidden gap-1 sm:flex">
+    <div className="hidden flex-1 flex-wrap gap-1 sm:flex">
       {links.map(({ href, label }) => (
         <Link
           key={href}
           href={href}
           aria-current={isActive(href) ? "page" : undefined}
-          className="rounded-full px-3 py-1.5 text-muted-foreground hover:text-foreground aria-[current=page]:bg-primary/10 aria-[current=page]:text-primary"
+          className="rounded-full px-3.5 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-foreground aria-[current=page]:text-background"
         >
           {label}
         </Link>
@@ -35,24 +35,37 @@ export function TopNavLinks() {
   );
 }
 
-/** Tab bar along the bottom on phones, clear of the home indicator. */
+/** Tab bar along the bottom on phones, with Add entry in the middle. */
 export function BottomTabBar() {
   const isActive = useActive();
+  const tab = (href: string, label: string, Icon: (typeof links)[number]["Icon"]) => (
+    <li key={href}>
+      <Link
+        href={href}
+        aria-current={isActive(href) ? "page" : undefined}
+        className="flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground aria-[current=page]:text-primary-strong"
+      >
+        <Icon className="size-[22px]" aria-hidden="true" />
+        {label}
+      </Link>
+    </li>
+  );
   return (
     <nav aria-label="Main" className="glass-bar fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
-      <ul className="mx-auto grid max-w-md grid-cols-3">
-        {links.map(({ href, label, Icon }) => (
-          <li key={href}>
-            <Link
-              href={href}
-              aria-current={isActive(href) ? "page" : undefined}
-              className={cn("flex h-16 flex-col items-center justify-center gap-1 text-xs text-muted-foreground aria-[current=page]:text-primary")}
-            >
-              <Icon className="size-5" aria-hidden="true" />
-              {label}
-            </Link>
-          </li>
-        ))}
+      <ul className="mx-auto grid max-w-md grid-cols-4 items-center">
+        {tab(links[0].href, links[0].label, links[0].Icon)}
+        {tab(links[1].href, links[1].label, links[1].Icon)}
+        <li className="grid place-items-center">
+          <Link
+            href="/add"
+            aria-label="Add entry"
+            aria-current={isActive("/add") ? "page" : undefined}
+            className={cn("btn-glossy grid size-12 place-items-center rounded-full")}
+          >
+            <Plus className="size-6" aria-hidden="true" />
+          </Link>
+        </li>
+        {tab(links[2].href, links[2].label, links[2].Icon)}
       </ul>
     </nav>
   );

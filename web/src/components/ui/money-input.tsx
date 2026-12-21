@@ -16,18 +16,21 @@ export function MoneyInput({
   ...props
 }: Omit<ComponentProps<"input">, "defaultValue" | "value" | "onChange" | "type" | "size"> & {
   defaultValue?: string;
-  size?: "default" | "lg";
+  /** "hero" is the big centred amount at the top of the add form. */
+  size?: "default" | "hero";
 }) {
   const [value, setValue] = useState(() => formatAmountTyping(defaultValue));
+  const hero = size === "hero";
   return (
     <div
       className={cn(
-        "flex w-full items-center rounded-md border border-input bg-card px-3 focus-within:ring-2 focus-within:ring-ring has-aria-invalid:border-destructive",
-        size === "lg" ? "h-14" : "h-10",
+        hero
+          ? "flex w-full items-baseline justify-center gap-0.5"
+          : "flex h-12 w-full items-center rounded-xl border border-input bg-card px-4 focus-within:ring-2 focus-within:ring-ring has-aria-invalid:border-destructive",
         className,
       )}
     >
-      <span className={cn("text-muted-foreground", size === "lg" ? "text-2xl" : "text-sm")} aria-hidden="true">
+      <span className={cn("text-muted-foreground", hero ? "text-3xl font-semibold" : "text-[15px]")} aria-hidden="true">
         $
       </span>
       <input
@@ -42,11 +45,21 @@ export function MoneyInput({
           setValue(finishAmount(value));
           onBlur?.(e);
         }}
+        style={hero ? { width: `${heroWidth(value || "0.00")}ch` } : undefined}
         className={cn(
-          "h-full w-full min-w-0 bg-transparent pl-1 tabular-nums outline-none placeholder:text-muted-foreground",
-          size === "lg" ? "text-2xl font-semibold" : "text-sm",
+          "min-w-0 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground/60",
+          hero
+            ? "max-w-full rounded-lg text-center text-[52px] font-bold leading-tight tracking-tight focus-visible:ring-2 focus-visible:ring-ring aria-invalid:text-destructive"
+            : "h-full w-full pl-1 text-[15px]",
         )}
       />
     </div>
   );
+}
+
+/** Width in `ch` for the hero amount: digits are about 1ch in Inter bold, "." and "," about half. */
+function heroWidth(text: string): number {
+  let width = 0.3;
+  for (const char of text) width += char === "." || char === "," ? 0.45 : 1;
+  return Math.max(3, width);
 }

@@ -2,9 +2,8 @@
 
 import { DayPicker } from "@daypicker/react";
 import "@daypicker/react/style.css";
-import { CalendarDays } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { addDays } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
@@ -30,75 +29,76 @@ export function describeDate(iso: string, today: string): string {
   });
 }
 
+/** "Today, Dec 20" / "Yesterday, Dec 19" / "Fri, Dec 18". */
+export function describeDateLong(iso: string, today: string): string {
+  const short = toDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const relative = describeDate(iso, today);
+  return relative === "Today" || relative === "Yesterday" ? `${relative}, ${short}` : relative;
+}
+
 /**
- * Date field: quick Today / Yesterday chips plus a calendar in a popover. Submits a
- * calendar date ("YYYY-MM-DD") under `name`, so entries never shift across time zones.
+ * A date chooser that opens from any trigger (the add form uses a list row). It holds the
+ * value and submits a calendar date ("YYYY-MM-DD") under `name`, so entries never shift
+ * across time zones. Today and Yesterday are one tap; anything else is on the calendar.
  */
 export function DatePicker({
-  id,
-  labelledBy,
   name,
   today,
   defaultValue,
-  invalid,
+  children,
 }: {
-  id: string;
-  /** Id of the visible label, which names the whole group (chips and calendar button). */
-  labelledBy: string;
   name: string;
   today: string;
   defaultValue?: string;
-  invalid?: boolean;
+  /** Renders the trigger's content for the current value. */
+  children: (value: string) => ReactNode;
 }) {
   const [value, setValue] = useState(defaultValue ?? today);
   const [open, setOpen] = useState(false);
   const yesterday = addDays(today, -1);
+  const pick = (iso: string) => {
+    setValue(iso);
+    setOpen(false);
+  };
   const chip = (iso: string, label: string) => (
     <button
       type="button"
-      onClick={() => setValue(iso)}
+      onClick={() => pick(iso)}
       aria-pressed={value === iso}
-      className="h-10 rounded-full border px-3 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+      className="h-10 flex-1 rounded-full border border-input text-sm font-medium aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary-strong"
     >
       {label}
     </button>
   );
 
   return (
-    <div role="group" aria-labelledby={labelledBy} className="flex flex-wrap items-center gap-2">
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <input type="hidden" name={name} value={value} />
-      {chip(today, "Today")}
-      {chip(yesterday, "Yesterday")}
-      <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger
-          id={id}
-          aria-invalid={invalid || undefined}
-          className={cn(
-            "inline-flex h-10 items-center gap-2 rounded-full border px-3 text-sm aria-invalid:border-destructive",
-            value !== today && value !== yesterday && "border-primary bg-primary/10 text-primary",
-          )}
+      <Popover.Trigger asChild>{children(value)}</Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="end"
+          sideOffset={8}
+          collisionPadding={12}
+          className="glass-panel z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl p-3"
         >
-          <CalendarDays className="size-4" aria-hidden="true" />
-          <span>{value === today || value === yesterday ? "Pick a date" : describeDate(value, today)}</span>
-        </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content align="start" sideOffset={8} className="glass-panel z-50 rounded-xl p-3 shadow-xl">
-            <DayPicker
-              mode="single"
-              required
-              selected={toDate(value)}
-              defaultMonth={toDate(value)}
-              onSelect={(date) => {
-                if (date) setValue(toIso(date));
-                setOpen(false);
-              }}
-              captionLayout="dropdown"
-              startMonth={new Date(2015, 0)}
-              endMonth={toDate(addDays(today, 366))}
-            />
-          </Popover.Content>
-        </Popover.Portal>
-      </Popover.Root>
-    </div>
+          <div className="flex gap-2 pb-2">
+            {chip(today, "Today")}
+            {chip(yesterday, "Yesterday")}
+          </div>
+          <DayPicker
+            mode="single"
+            required
+            selected={toDate(value)}
+            defaultMonth={toDate(value)}
+            onSelect={(date) => date && pick(toIso(date))}
+            captionLayout="dropdown"
+            startMonth={new Date(2015, 0)}
+            endMonth={toDate(addDays(today, 366))}
+            className={cn("mx-auto")}
+          />
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

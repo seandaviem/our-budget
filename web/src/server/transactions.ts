@@ -231,3 +231,15 @@ export async function tagsExist(db: Db, ctx: HouseholdContext, ids: string[]) {
   const rows = await db.select({ id: tag.id }).from(tag).where(inHousehold(tag, ctx, inArray(tag.id, ids)));
   return rows.length === new Set(ids).size;
 }
+
+/** Money people are expected to pay back and haven't yet. */
+export async function owedToYou(db: Db, ctx: HouseholdContext) {
+  const [row] = await db
+    .select({
+      total: sql<string>`coalesce(sum(${reimbursement.amountCents}), 0)`.mapWith(Number),
+      count: sql<string>`count(*)`.mapWith(Number),
+    })
+    .from(reimbursement)
+    .where(inHousehold(reimbursement, ctx, eq(reimbursement.status, "expected")));
+  return { totalCents: row?.total ?? 0, count: row?.count ?? 0 };
+}
