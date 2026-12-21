@@ -198,7 +198,7 @@ export async function getTransaction(db: Db, ctx: HouseholdContext, id: string) 
 export async function listTransactions(
   db: Db,
   ctx: HouseholdContext,
-  opts: { from?: string; to?: string; limit?: number; id?: string } = {},
+  opts: { from?: string; to?: string; limit?: number; id?: string; ids?: string[] } = {},
 ) {
   return db
     .select({
@@ -232,6 +232,7 @@ export async function listTransactions(
         opts.from ? gte(transaction.date, opts.from) : undefined,
         opts.to ? lte(transaction.date, opts.to) : undefined,
         opts.id ? eq(transaction.id, opts.id) : undefined,
+        opts.ids?.length ? inArray(transaction.id, opts.ids) : undefined,
       ),
     )
     .orderBy(desc(transaction.date), desc(transaction.createdAt))
@@ -282,22 +283,6 @@ export async function monthSummary(
 }
 
 /** Spending per category for a month, largest first. */
-export async function spendingByCategory(db: Db, ctx: HouseholdContext, date: string) {
-  const { start, end } = monthBounds(date);
-  const rows = await db
-    .select({
-      categoryId: category.id,
-      name: category.name,
-      total: sql<string>`sum(${transaction.amountCents})`,
-    })
-    .from(transaction)
-    .innerJoin(category, eq(category.id, transaction.categoryId))
-    .where(inHousehold(transaction, ctx, eq(transaction.type, "expense"), gte(transaction.date, start), lte(transaction.date, end)))
-    .groupBy(category.id, category.name)
-    .orderBy(desc(sql`sum(${transaction.amountCents})`));
-  return rows.map((r) => ({ ...r, totalCents: Number(r.total) }));
-}
-
 export async function tagsExist(db: Db, ctx: HouseholdContext, ids: string[]) {
   if (ids.length === 0) return true;
   const rows = await db.select({ id: tag.id }).from(tag).where(inHousehold(tag, ctx, inArray(tag.id, ids)));
