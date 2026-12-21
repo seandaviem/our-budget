@@ -128,6 +128,8 @@ export const recurringRule = pgTable(
     anchorDay: integer("anchor_day").notNull(),
     nextDueDate: date("next_due_date", { mode: "string" }).notNull(),
     endDate: date("end_date", { mode: "string" }),
+    /** The bill changes each time (utilities, insurance), so the review asks you to check it. */
+    amountVaries: boolean("amount_varies").notNull().default(false),
     active: boolean("active").notNull().default(true),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     ...timestamps(),

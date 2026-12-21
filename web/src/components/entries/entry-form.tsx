@@ -1,7 +1,7 @@
 "use client";
 
-import { CalendarDays, ChevronRight, CreditCard, Shapes, ShoppingCart, Users } from "lucide-react";
-import { useActionState, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { CalendarDays, CreditCard, Repeat, Shapes, ShoppingCart, Users } from "lucide-react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { createTransactionAction, updateTransactionAction } from "@/app/actions";
 import { Button } from "@/components/ui/button";
@@ -10,11 +10,11 @@ import { FieldError } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
 import { centsToField } from "@/lib/amount-input";
 import { parseAmountToCents } from "@/lib/money";
-import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/lib/validation/action-result";
 import type { TitleSuggestion, TransactionRow } from "@/server/transactions";
 import { describePayback, PaybackEditor, paybackLines, type PaybackDraft } from "./payback-editor";
 import { newSplitLine, SplitEditor, type SplitLine } from "./split-editor";
+import { RowBody, rowClass, SelectRow } from "./form-rows";
 import { TagPicker } from "./tag-picker";
 
 export type Option = { id: string; name: string };
@@ -106,6 +106,7 @@ function EntryFields({
   const [split, setSplit] = useState<SplitLine[] | null>(null);
   const [payback, setPayback] = useState<PaybackDraft>({ mode: "none" });
   const [filledFrom, setFilledFrom] = useState<TitleSuggestion | null>(null);
+  const [repeat, setRepeat] = useState("");
   const [titleFocused, setTitleFocused] = useState(false);
 
   const errors = state && !state.ok ? state.fieldErrors : undefined;
@@ -172,7 +173,7 @@ function EntryFields({
           {(["expense", "income"] as const).map((t) => (
             <label
               key={t}
-              className="flex h-10 flex-1 cursor-pointer items-center justify-center rounded-full text-[15px] font-medium text-muted-foreground has-checked:seg-thumb has-checked:font-semibold has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
+              className="relative flex h-10 flex-1 cursor-pointer items-center justify-center rounded-full text-[15px] font-medium text-muted-foreground has-checked:seg-thumb has-checked:font-semibold has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring"
             >
               <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="sr-only" />
               {t === "expense" ? "Expense" : "Income"}
@@ -303,6 +304,22 @@ function EntryFields({
               </button>
             )}
           </DatePicker>
+          {editing || split ? null : (
+            <SelectRow
+              id={id("repeat")}
+              icon={Repeat}
+              label="Repeats"
+              name="repeat"
+              value={repeat}
+              onChange={setRepeat}
+              display={REPEAT_LABELS[repeat] ?? <span className="font-normal text-muted-foreground">Never</span>}
+            >
+              <option value="">Never</option>
+              <option value="weekly">Every week</option>
+              <option value="monthly">Every month</option>
+              <option value="yearly">Every year</option>
+            </SelectRow>
+          )}
           {editing ? null : (
             <button
               type="button"
@@ -328,7 +345,10 @@ function EntryFields({
             </button>
           )}
         </div>
-        <FieldError messages={errors?.categoryId ?? errors?.date} />
+        <FieldError messages={errors?.categoryId ?? errors?.date ?? errors?.repeat} />
+        {repeat && !split ? (
+          <p className="mx-1 mt-2 text-[13px] text-muted-foreground">It will show up for review on each due date. Change or stop it under Recurring.</p>
+        ) : null}
       </div>
 
       {split ? (
@@ -390,66 +410,4 @@ function EntryFields({
   );
 }
 
-const rowClass =
-  "relative flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-[15px] focus-within:bg-muted focus-visible:bg-muted focus-visible:outline-none";
-
-function RowBody({
-  icon: Icon,
-  label,
-  display,
-  chevron = true,
-}: {
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  display: ReactNode;
-  chevron?: boolean;
-}) {
-  return (
-    <>
-      <Icon className="size-[18px] shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="flex-1 text-muted-foreground">{label}</span>
-      <span className="truncate font-semibold">{display}</span>
-      {chevron ? <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" aria-hidden="true" /> : <span className="w-4" />}
-    </>
-  );
-}
-
-/** A list row whose whole area is a native select, so phones show their own picker. */
-function SelectRow({
-  id,
-  icon,
-  label,
-  name,
-  value,
-  onChange,
-  display,
-  invalid,
-  children,
-}: {
-  id: string;
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  name: string;
-  value: string;
-  onChange: (value: string) => void;
-  display: ReactNode;
-  invalid?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn(rowClass, invalid && "bg-destructive/5")}>
-      <RowBody icon={icon} label={label} display={display} />
-      <select
-        id={id}
-        name={name}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        aria-invalid={invalid || undefined}
-        className="absolute inset-0 cursor-pointer appearance-none opacity-0"
-      >
-        {children}
-      </select>
-    </div>
-  );
-}
+const REPEAT_LABELS: Record<string, string> = { weekly: "Every week", monthly: "Every month", yearly: "Every year" };

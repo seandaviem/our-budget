@@ -64,7 +64,10 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   return (
     <div className="flex flex-col gap-5">
       {due.length > 0 ? (
-        <div className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/8 px-4.5 py-3.5 text-primary-strong" role="status">
+        <Link
+          href="/recurring"
+          className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/8 px-4.5 py-3.5 text-primary-strong hover:bg-primary/12"
+        >
           <Repeat className="size-[18px] shrink-0" aria-hidden="true" />
           <p className="flex-1 text-sm">
             <strong>
@@ -73,7 +76,9 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
             : {due.slice(0, 3).map((r) => r.title).join(", ")}
             {due.length > 3 ? "…" : "."}
           </p>
-        </div>
+          <span className="shrink-0 text-sm font-semibold">Review</span>
+          <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+        </Link>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-4">

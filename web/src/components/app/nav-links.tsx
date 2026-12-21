@@ -1,6 +1,6 @@
 "use client";
 
-import { LayoutDashboard, ListOrdered, Plus, Settings } from "lucide-react";
+import { LayoutDashboard, ListOrdered, Plus, Repeat, Settings } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 const links = [
   { href: "/dashboard", label: "Dashboard", Icon: LayoutDashboard },
   { href: "/activity", label: "Activity", Icon: ListOrdered },
+  { href: "/recurring", label: "Recurring", Icon: Repeat },
   { href: "/settings", label: "Settings", Icon: Settings },
 ] as const;
 
@@ -52,7 +53,7 @@ export function BottomTabBar() {
   );
   return (
     <nav aria-label="Main" className="glass-bar fixed inset-x-0 bottom-0 z-30 border-t pb-[env(safe-area-inset-bottom)] sm:hidden">
-      <ul className="mx-auto grid max-w-md grid-cols-4 items-center">
+      <ul className="mx-auto grid max-w-md grid-cols-5 items-center">
         {tab(links[0].href, links[0].label, links[0].Icon)}
         {tab(links[1].href, links[1].label, links[1].Icon)}
         <li className="grid place-items-center">
@@ -66,6 +67,7 @@ export function BottomTabBar() {
           </Link>
         </li>
         {tab(links[2].href, links[2].label, links[2].Icon)}
+        {tab(links[3].href, links[3].label, links[3].Icon)}
       </ul>
     </nav>
   );
