@@ -28,6 +28,7 @@ import {
   updateRecurringRule,
 } from "@/server/recurring";
 import { seedStarterCatalog } from "@/server/catalog";
+import { setTagExcluded, setTargets } from "@/server/insights";
 import { isUniqueViolation, NotFoundError } from "@/server/scope";
 import { requireHousehold, requireUser } from "@/server/session";
 import {
@@ -254,6 +255,47 @@ export async function skipRecurringAction(id: string, due: string): Promise<Acti
   const ctx = await requireHousehold();
   try {
     await skipRecurring(db, ctx, parsed.data.id, parsed.data.dueDate);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+const targetLine = z.object({ categoryId: ruleId, amount: z.string().max(20) });
+
+/** Saves monthly targets; an empty amount clears a category's target. */
+export async function setTargetsAction(lines: z.infer<typeof targetLine>[]): Promise<ActionResult<{ saved: number }>> {
+  const parsed = z.array(targetLine).min(1).max(200).safeParse(lines);
+  if (!parsed.success) return failure("Nothing to save.");
+  const targets: { categoryId: string; amountCents: number | null }[] = [];
+  for (const line of parsed.data) {
+    if (!line.amount.trim()) {
+      targets.push({ categoryId: line.categoryId, amountCents: null });
+      continue;
+    }
+    const cents = parseAmountToCents(line.amount);
+    if (!cents) return failure("Enter each target as an amount greater than zero, or leave it blank.");
+    targets.push({ categoryId: line.categoryId, amountCents: cents });
+  }
+  const ctx = await requireHousehold();
+  try {
+    await setTargets(db, ctx, targets);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure(GONE);
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: { saved: targets.length } };
+}
+
+export async function setTagExcludedAction(id: string, excluded: boolean): Promise<ActionResult> {
+  const parsed = z.object({ id: ruleId, excluded: z.boolean() }).safeParse({ id, excluded });
+  if (!parsed.success) return failure("Unknown tag.");
+  const ctx = await requireHousehold();
+  try {
+    await setTagExcluded(db, ctx, parsed.data.id, parsed.data.excluded);
   } catch (error) {
     if (error instanceof NotFoundError) return failure(GONE);
     throw error;

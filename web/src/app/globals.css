@@ -29,6 +29,9 @@
   --secondary-foreground: var(--foreground);
   --destructive: #dc2626;
   --income: #15803d;
+  /* Chart series, checked for colour-blind separation and contrast on the card colour. */
+  --chart-income: #2563eb;
+  --chart-spending: #ea580c;
   --expense: #c2410c;
   --warn-bg: #fff7ed;
   --warn-fg: #9a3412;
@@ -54,6 +57,8 @@
   --secondary: #1e293b;
   --destructive: #f87171;
   --income: #4ade80;
+  --chart-income: #3b82f6;
+  --chart-spending: #f2690e;
   --expense: #fb923c;
   --warn-bg: rgb(251 146 60 / 0.12);
   --warn-fg: #fdba74;
@@ -79,6 +84,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
   --color-income: var(--income);
+  --color-chart-income: var(--chart-income);
+  --color-chart-spending: var(--chart-spending);
   --color-expense: var(--expense);
   --radius-md: 0.625rem;
   --radius-lg: 0.75rem;

@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { category, paymentMethod } from "@/db/schema";
+import { category, paymentMethod, tag } from "@/db/schema";
 import type { Db } from "@/db/types";
 import type { CategoryInput, PaymentMethodInput } from "@/lib/validation/schemas";
 import { inHousehold, isForeignKeyViolation, NotFoundError, type HouseholdContext } from "./scope";
@@ -69,4 +69,6 @@ export async function seedStarterCatalog(db: Db, ctx: HouseholdContext) {
     { householdId: ctx.householdId, name: "Debit card" },
     { householdId: ctx.householdId, name: "Cash" },
   ]);
+  // Tag one-off big purchases with this to keep them out of monthly spending.
+  await db.insert(tag).values({ householdId: ctx.householdId, name: "Big purchase", excludeFromSpending: true });
 }
