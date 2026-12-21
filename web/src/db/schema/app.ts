@@ -167,11 +167,17 @@ export const transaction = pgTable(
     /** Who logged it. Empty for rows migrated from the old app. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     recurringRuleId: uuid("recurring_rule_id"),
+    /**
+     * Entries split from one receipt share this id: each part has its own category and
+     * amount, so every total and category report works on parts without special cases.
+     */
+    splitGroupId: uuid("split_group_id"),
     legacyId: integer("legacy_id"),
     ...timestamps(),
   },
   (t) => [
     unique("transaction_household_id_uq").on(t.householdId, t.id),
+    index("transaction_split_group_idx").on(t.householdId, t.splitGroupId),
     foreignKey({
       name: "transaction_category_fk",
       columns: [t.householdId, t.categoryId],

@@ -1,7 +1,29 @@
 import { z } from "zod";
 import { amountCents, cadence, id, isoDate, name, optionalId, transactionType } from "./common";
 
-export const transactionInput = z.object({
+/** A form field carrying JSON (the add form sends split lines and paybacks this way). */
+const jsonList = <T extends z.ZodType>(item: T, max: number) =>
+  z
+    .union([z.string(), z.undefined()])
+    .transform((raw, ctx) => {
+      if (!raw) return [];
+      try {
+        return JSON.parse(raw) as unknown;
+      } catch {
+        ctx.addIssue({ code: "custom", message: "Couldn't read that list" });
+        return z.NEVER;
+      }
+    })
+    .pipe(z.array(item).max(max));
+
+export const splitLine = z.object({ categoryId: id, amount: amountCents });
+export const paybackLine = z.object({
+  amount: amountCents,
+  personName: z.string().trim().max(60).default(""),
+  status: z.enum(["expected", "received"]).default("expected"),
+});
+
+const transactionFields = z.object({
   type: transactionType,
   date: isoDate,
   title: name("Title", 120),
@@ -11,10 +33,32 @@ export const transactionInput = z.object({
   paymentMethodId: optionalId,
   tagIds: z.array(id).max(20).default([]),
 });
+
+export const transactionInput = transactionFields
+  .extend({
+    /** Two or more parts that add up to the amount; each becomes its own entry. */
+    splits: jsonList(splitLine, 12).default([]),
+    /** Money someone will pay (or has paid) back for this purchase. */
+    paybacks: jsonList(paybackLine, 12).default([]),
+  })
+  .superRefine((t, ctx) => {
+    if (t.splits.length === 1) ctx.addIssue({ code: "custom", path: ["splits"], message: "A split needs at least two parts" });
+    if (t.splits.length > 1 && t.splits.reduce((sum, s) => sum + s.amount, 0) !== t.amount) {
+      ctx.addIssue({ code: "custom", path: ["splits"], message: "The parts must add up to the amount" });
+    }
+    if (t.paybacks.length > 0 && t.type !== "expense") {
+      ctx.addIssue({ code: "custom", path: ["paybacks"], message: "Paybacks only go on expenses" });
+    }
+    if (t.paybacks.reduce((sum, p) => sum + p.amount, 0) > t.amount) {
+      ctx.addIssue({ code: "custom", path: ["paybacks"], message: "Paybacks can't be more than the amount" });
+    }
+  });
 export type TransactionInput = z.infer<typeof transactionInput>;
 
-export const transactionUpdate = transactionInput.extend({ id });
+export const transactionUpdate = transactionFields.extend({ id });
 export type TransactionUpdate = z.infer<typeof transactionUpdate>;
+
+export const tagName = name("Tag", 40);
 
 export const categoryInput = z.object({
   name: name("Name"),

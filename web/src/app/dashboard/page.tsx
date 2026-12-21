@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { listCategories, listPaymentMethods } from "@/server/catalog";
 import { listDueRules } from "@/server/recurring";
 import { requireHousehold } from "@/server/session";
-import { listTransactions, monthSummary, owedToYou, spendingByCategory } from "@/server/transactions";
+import { listTags, listTransactions, monthSummary, owedToYou, spendingByCategory } from "@/server/transactions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
@@ -41,7 +41,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
   const isCurrent = month === thisMonth;
   const { end } = monthBounds(month);
 
-  const [summary, prev, yearAgo, owed, recent, categories, paymentMethods, byCategory, due] = await Promise.all([
+  const [summary, prev, yearAgo, owed, recent, categories, paymentMethods, byCategory, due, tags] = await Promise.all([
     monthSummary(db, ctx, month),
     monthSummary(db, ctx, prevMonth),
     monthSummary(db, ctx, lastYear),
@@ -51,6 +51,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
     listPaymentMethods(db, ctx),
     spendingByCategory(db, ctx, month),
     listDueRules(db, ctx, today),
+    listTags(db, ctx),
   ]);
 
   const prevLabel = monthName(prevMonth, { month: "short" });
@@ -133,7 +134,7 @@ async function Dashboard({ searchParams }: { searchParams: Search }) {
             </Link>
           </CardHeader>
           <CardContent>
-            <EntryList rows={recent} today={today} categories={categories} paymentMethods={paymentMethods} label="Recent entries" />
+            <EntryList rows={recent} today={today} categories={categories} paymentMethods={paymentMethods} tags={tags} label="Recent entries" />
           </CardContent>
         </Card>
 
