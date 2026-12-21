@@ -9,11 +9,20 @@ import { auth } from "@/lib/auth";
 import { serverEnv } from "@/lib/env";
 import { createUndoToken, readUndoToken } from "@/lib/undo-token";
 import { type ActionResult, failure, validationFailure } from "@/lib/validation/action-result";
-import { formDataToObject, householdInput, transactionInput, transactionUpdate } from "@/lib/validation/schemas";
+import { formDataToObject, householdInput, tagName, transactionInput, transactionUpdate } from "@/lib/validation/schemas";
 import { seedStarterCatalog } from "@/server/catalog";
 import { isUniqueViolation, NotFoundError } from "@/server/scope";
 import { requireHousehold, requireUser } from "@/server/session";
-import { createTransaction, type DeletedTransaction, deleteTransaction, restoreTransaction, updateTransaction } from "@/server/transactions";
+import {
+  createTag,
+  createTransaction,
+  type DeletedTransaction,
+  deletePayback,
+  deleteTransaction,
+  restoreTransaction,
+  setPaybackStatus,
+  updateTransaction,
+} from "@/server/transactions";
 
 /*
  * Every action follows the same three steps:
@@ -98,4 +107,40 @@ export async function restoreTransactionAction(undoToken: string): Promise<Actio
   }
   refresh();
   return { ok: true, data: undefined };
+}
+
+export async function setPaybackStatusAction(id: string, status: "expected" | "received"): Promise<ActionResult> {
+  const parsed = z.object({ id: z.string().uuid(), status: z.enum(["expected", "received"]) }).safeParse({ id, status });
+  if (!parsed.success) return failure("Unknown payback.");
+  const ctx = await requireHousehold();
+  try {
+    await setPaybackStatus(db, ctx, parsed.data.id, parsed.data.status);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure("That payback no longer exists.");
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function deletePaybackAction(id: string): Promise<ActionResult> {
+  const parsed = z.string().uuid().safeParse(id);
+  if (!parsed.success) return failure("Unknown payback.");
+  const ctx = await requireHousehold();
+  try {
+    await deletePayback(db, ctx, parsed.data);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure("That payback no longer exists.");
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+export async function createTagAction(name: string): Promise<ActionResult<{ id: string; name: string }>> {
+  const parsed = tagName.safeParse(name);
+  if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Enter a tag name.");
+  const ctx = await requireHousehold();
+  const row = await createTag(db, ctx, parsed.data);
+  return { ok: true, data: { id: row.id, name: row.name } };
 }

@@ -10,16 +10,26 @@ import { cn } from "@/lib/utils";
  */
 export function MoneyInput({
   defaultValue = "",
+  value: controlled,
+  onValueChange,
   className,
   size = "default",
   onBlur,
   ...props
 }: Omit<ComponentProps<"input">, "defaultValue" | "value" | "onChange" | "type" | "size"> & {
   defaultValue?: string;
+  /** Pass with onValueChange to control the field from outside (autofill sets it). */
+  value?: string;
+  onValueChange?: (formatted: string) => void;
   /** "hero" is the big centred amount at the top of the add form. */
   size?: "default" | "hero";
 }) {
-  const [value, setValue] = useState(() => formatAmountTyping(defaultValue));
+  const [own, setOwn] = useState(() => formatAmountTyping(defaultValue));
+  const value = controlled ?? own;
+  const setValue = (next: string) => {
+    if (controlled === undefined) setOwn(next);
+    onValueChange?.(next);
+  };
   const hero = size === "hero";
   return (
     <div
