@@ -102,6 +102,8 @@ test("manage categories and cards: add, reorder, rename, merge, archive", async 
   await expect(categories.getByRole("listitem").last()).toContainText("Restaurants");
   await categories.getByRole("button", { name: "Move Restaurants up" }).click();
   await expect(categories.getByRole("listitem").last()).not.toContainText("Restaurants");
+  // The list moves at once; wait for the save to finish before reloading.
+  await expect(categories.getByRole("button", { name: "Move Restaurants down" })).toBeEnabled();
   await page.reload();
   await expect(page.getByRole("list", { name: "Categories" }).getByRole("listitem").last()).not.toContainText("Restaurants");
 
