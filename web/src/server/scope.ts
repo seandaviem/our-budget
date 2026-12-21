@@ -27,14 +27,23 @@ export class NotFoundError extends Error {
   }
 }
 
-/** Postgres foreign key violation, which for us means "that row isn't in your household". */
-export function isForeignKeyViolation(error: unknown): boolean {
+function hasPgCode(error: unknown, code: string): boolean {
   let current: unknown = error;
   for (let i = 0; i < 4 && current; i++) {
-    if (typeof current === "object" && current !== null && "code" in current && (current as { code?: string }).code === "23503") {
+    if (typeof current === "object" && current !== null && "code" in current && (current as { code?: string }).code === code) {
       return true;
     }
     current = (current as { cause?: unknown }).cause;
   }
   return false;
+}
+
+/** Postgres foreign key violation, which for us means "that row isn't in your household". */
+export function isForeignKeyViolation(error: unknown): boolean {
+  return hasPgCode(error, "23503");
+}
+
+/** Postgres unique violation, e.g. restoring an entry that is already back. */
+export function isUniqueViolation(error: unknown): boolean {
+  return hasPgCode(error, "23505");
 }

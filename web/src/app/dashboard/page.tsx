@@ -1,60 +1,167 @@
+import { ChevronLeft, ChevronRight, Repeat } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import { AppHeader } from "@/components/app/app-header";
+import { EntryList } from "@/components/entries/entry-list";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/db/client";
-import { todayIn } from "@/lib/dates";
+import { addMonths, isIsoDate, monthBounds, todayIn } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { listCategories, listPaymentMethods } from "@/server/catalog";
 import { listDueRules } from "@/server/recurring";
 import { requireHousehold } from "@/server/session";
-import { listTransactions, monthSummary } from "@/server/transactions";
-import { AddTransactionForm } from "./add-transaction-form";
-import { TransactionList } from "./transaction-list";
+import { listTransactions, monthSummary, owedToYou, spendingByCategory } from "@/server/transactions";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-async function Dashboard() {
+type Search = Promise<{ month?: string | string[] }>;
+
+const monthName = (iso: string, opts: Intl.DateTimeFormatOptions) =>
+  new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", ...opts });
+
+/** "+3.1% vs Nov", or null when there's nothing to compare against. */
+function change(current: number, previous: number, label: string): string | null {
+  if (previous === 0) return null;
+  const pct = ((current - previous) / previous) * 100;
+  const rounded = Math.abs(pct) < 10 ? pct.toFixed(1) : pct.toFixed(0);
+  return `${pct >= 0 ? "+" : "−"}${rounded.replace("-", "")}% vs ${label}`;
+}
+
+async function Dashboard({ searchParams }: { searchParams: Search }) {
   const ctx = await requireHousehold();
   const today = todayIn();
-  const [summary, recent, categories, paymentMethods, due] = await Promise.all([
-    monthSummary(db, ctx, today),
-    listTransactions(db, ctx, { limit: 20 }),
+  const thisMonth = monthBounds(today).start;
+  const asked = (await searchParams).month;
+  const askedDate = typeof asked === "string" && isIsoDate(`${asked}-01`) ? `${asked}-01` : thisMonth;
+  const month = askedDate > thisMonth ? thisMonth : askedDate;
+  const prevMonth = addMonths(month, -1);
+  const lastYear = addMonths(month, -12);
+  const isCurrent = month === thisMonth;
+  const { end } = monthBounds(month);
+
+  const [summary, prev, yearAgo, owed, recent, categories, paymentMethods, byCategory, due] = await Promise.all([
+    monthSummary(db, ctx, month),
+    monthSummary(db, ctx, prevMonth),
+    monthSummary(db, ctx, lastYear),
+    owedToYou(db, ctx),
+    listTransactions(db, ctx, { from: month, to: end, limit: 12 }),
     listCategories(db, ctx),
     listPaymentMethods(db, ctx),
+    spendingByCategory(db, ctx, month),
     listDueRules(db, ctx, today),
   ]);
-  const monthLabel = new Date(`${summary.start}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+  const prevLabel = monthName(prevMonth, { month: "short" });
+  const yearLabel = monthName(lastYear, { month: "short", year: "numeric" });
+  const compare = (current: number, a: number, b: number) =>
+    [change(current, a, prevLabel), change(current, b, yearLabel)].filter(Boolean).join(" · ") || "Nothing to compare yet";
+  const savedPct = summary.incomeCents > 0 ? Math.round((summary.netCents / summary.incomeCents) * 100) : null;
+  const topSpend = byCategory[0]?.totalCents ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-5">
       {due.length > 0 ? (
-        <p className="rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-sm" role="status">
-          {due.length === 1 ? "1 recurring payment is" : `${due.length} recurring payments are`} ready to review.
-        </p>
+        <div className="flex items-center gap-3 rounded-2xl border border-primary/20 bg-primary/8 px-4.5 py-3.5 text-primary-strong" role="status">
+          <Repeat className="size-[18px] shrink-0" aria-hidden="true" />
+          <p className="flex-1 text-sm">
+            <strong>
+              {due.length === 1 ? "1 recurring payment is" : `${due.length} recurring payments are`} ready to log
+            </strong>
+            : {due.slice(0, 3).map((r) => r.title).join(", ")}
+            {due.length > 3 ? "…" : "."}
+          </p>
+        </div>
       ) : null}
 
-      <section aria-label={`${monthLabel} at a glance`} className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Income" value={formatCents(summary.incomeCents)} tone="text-income" />
-        <Stat label="Spending" value={formatCents(summary.expenseCents)} tone="text-expense" />
-        <Stat label="Net" value={formatCents(summary.netCents)} />
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="flex min-w-64 flex-1 items-center gap-2">
+          <Link
+            href={`/dashboard?month=${prevMonth.slice(0, 7)}`}
+            aria-label="Previous month"
+            className="grid size-11 place-items-center rounded-full border border-input bg-card text-foreground hover:bg-muted"
+          >
+            <ChevronLeft className="size-[18px]" aria-hidden="true" />
+          </Link>
+          <h1 className="text-[26px] font-bold tracking-tight sm:text-[30px]">{monthName(month, { month: "long", year: "numeric" })}</h1>
+          {isCurrent ? (
+            <span aria-hidden="true" className="grid size-11 place-items-center rounded-full border border-input bg-card text-muted-foreground/50">
+              <ChevronRight className="size-[18px]" />
+            </span>
+          ) : (
+            <Link
+              href={`/dashboard?month=${addMonths(month, 1).slice(0, 7)}`}
+              aria-label="Next month"
+              className="grid size-11 place-items-center rounded-full border border-input bg-card text-foreground hover:bg-muted"
+            >
+              <ChevronRight className="size-[18px]" aria-hidden="true" />
+            </Link>
+          )}
+        </div>
+        {isCurrent ? null : (
+          <Link href="/dashboard" className="text-sm font-medium text-primary-strong hover:underline">
+            Back to this month
+          </Link>
+        )}
+      </div>
+
+      <section aria-label="Month at a glance" className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <Stat label="Income" value={formatCents(summary.incomeCents)} note={compare(summary.incomeCents, prev.incomeCents, yearAgo.incomeCents)} testId="stat-income" />
+        <Stat label="Spending" value={formatCents(summary.expenseCents)} note={compare(summary.expenseCents, prev.expenseCents, yearAgo.expenseCents)} testId="stat-spending" />
+        <Stat
+          label="Net saved"
+          value={formatCents(summary.netCents)}
+          note={savedPct === null ? "No income logged yet" : `${savedPct}% of income saved`}
+          tone="text-primary-strong"
+          testId="stat-net"
+        />
+        <Stat
+          label="Owed to you"
+          value={formatCents(owed.totalCents)}
+          note={owed.count === 0 ? "Nothing expected back" : `${owed.count} ${owed.count === 1 ? "reimbursement" : "reimbursements"} expected`}
+          testId="stat-owed"
+        />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
-        <Card>
+      <div className="flex flex-wrap gap-4">
+        <Card className="min-w-0 flex-[999_1_560px]">
           <CardHeader>
-            <CardTitle>Add an entry</CardTitle>
+            <CardTitle>{isCurrent ? "Recent activity" : `Activity in ${monthName(month, { month: "long" })}`}</CardTitle>
+            <Link href="/activity" className="text-sm font-medium text-primary-strong hover:underline">
+              See all
+            </Link>
           </CardHeader>
           <CardContent>
-            <AddTransactionForm today={today} categories={categories} paymentMethods={paymentMethods} />
+            <EntryList rows={recent} today={today} categories={categories} paymentMethods={paymentMethods} label="Recent entries" />
           </CardContent>
         </Card>
-        <Card>
+
+        <Card className="flex flex-[1_1_300px] flex-col">
           <CardHeader>
-            <CardTitle>Recent entries</CardTitle>
+            <CardTitle>Spending by category</CardTitle>
           </CardHeader>
-          <CardContent>
-            <TransactionList rows={recent} />
+          <CardContent className="flex flex-1 flex-col gap-3.5">
+            {byCategory.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No spending logged this month.</p>
+            ) : (
+              <ul className="flex flex-col gap-3.5" aria-label="Spending by category">
+                {byCategory.slice(0, 8).map((c) => (
+                  <li key={c.categoryId} className="text-sm">
+                    <div className="flex justify-between gap-3">
+                      <span className="truncate font-medium">{c.name}</span>
+                      <span className="font-semibold tabular-nums">{formatCents(c.totalCents)}</span>
+                    </div>
+                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.max(4, (c.totalCents / topSpend) * 100)}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-auto rounded-xl bg-warn-bg px-3.5 py-3 text-[13px] leading-snug text-warn-fg">
+              Targets, 12-month averages and the cash flow chart arrive with the dashboard update.
+            </p>
           </CardContent>
         </Card>
       </div>
@@ -62,24 +169,25 @@ async function Dashboard() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Stat({ label, value, note, tone, testId }: { label: string; value: string; note: string; tone?: string; testId: string }) {
   return (
-    <Card className="p-5">
-      <p className="text-sm text-muted-foreground">{label} this month</p>
-      <p className={`mt-1 text-2xl font-semibold tabular-nums ${tone ?? ""}`} data-testid={`stat-${label.toLowerCase()}`}>
+    <div className="frost-card p-4 sm:p-5">
+      <p className="text-[13px] font-medium text-muted-foreground">{label}</p>
+      <p className={cn("mt-1.5 truncate text-xl font-bold tabular-nums sm:text-[28px]", tone)} data-testid={testId}>
         {value}
       </p>
-    </Card>
+      <p className="mt-1.5 text-xs text-muted-foreground sm:text-[13px]">{note}</p>
+    </div>
   );
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({ searchParams }: { searchParams: Search }) {
   return (
     <>
       <AppHeader />
-      <main className="mx-auto w-full max-w-5xl flex-1 p-4 sm:p-6">
+      <main className="mx-auto w-full max-w-[1240px] flex-1 px-4 pb-12 pt-6 sm:px-8">
         <Suspense fallback={<p className="text-sm text-muted-foreground">Loading your budget…</p>}>
-          <Dashboard />
+          <Dashboard searchParams={searchParams} />
         </Suspense>
       </main>
     </>

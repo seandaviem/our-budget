@@ -1,46 +1,62 @@
 @import "tailwindcss";
 
 /*
- * Design tokens in the shadcn/ui convention, so shadcn components can be
- * added later without restyling. Light and dark follow the system setting.
+ * Design tokens in the shadcn/ui convention. Light and dark follow the device
+ * unless someone picks one in Settings (next-themes puts .dark on <html>).
  */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.985 0.003 250);
-  --foreground: oklch(0.2 0.02 260);
-  --card: oklch(1 0 0);
+  --radius: 1rem;
+  --background: #eef1f6;
+  --foreground: #0f172a;
+  --card: #ffffff;
   --card-foreground: var(--foreground);
-  --muted: oklch(0.96 0.005 250);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --border: oklch(0.91 0.008 250);
-  --input: oklch(0.91 0.008 250);
-  --ring: oklch(0.6 0.15 255);
-  --primary: oklch(0.52 0.17 255);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.95 0.01 250);
+  /* Frosted cards from the mockups: translucent white over the blue-gray page. */
+  --frost: rgb(255 255 255 / 0.78);
+  --frost-border: rgb(255 255 255 / 0.9);
+  --frost-highlight: #ffffff;
+  --muted: rgb(15 23 42 / 0.06);
+  --muted-foreground: #4b5563;
+  --border: #e5e7eb;
+  --input: #cbd5e1;
+  --ring: #3b82f6;
+  --primary: #2563eb;
+  --primary-strong: #1d4ed8;
+  --primary-top: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
   --secondary-foreground: var(--foreground);
-  --destructive: oklch(0.58 0.22 27);
-  --income: oklch(0.55 0.14 155);
-  --expense: oklch(0.58 0.2 27);
+  --destructive: #dc2626;
+  --income: #15803d;
+  --expense: #c2410c;
+  --warn-bg: #fff7ed;
+  --warn-fg: #9a3412;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: oklch(0.16 0.01 260);
-    --foreground: oklch(0.96 0.005 250);
-    --card: oklch(0.2 0.012 260);
-    --muted: oklch(0.24 0.012 260);
-    --muted-foreground: oklch(0.7 0.015 260);
-    --border: oklch(0.3 0.012 260);
-    --input: oklch(0.3 0.012 260);
-    --primary: oklch(0.68 0.15 255);
-    --primary-foreground: oklch(0.16 0.01 260);
-    --secondary: oklch(0.26 0.012 260);
-    --income: oklch(0.72 0.14 155);
-    --expense: oklch(0.7 0.17 27);
-  }
+.dark {
+  color-scheme: dark;
+  --background: #0b1120;
+  --foreground: #e2e8f0;
+  --card: #151c2c;
+  --frost: rgb(30 41 59 / 0.62);
+  --frost-border: rgb(255 255 255 / 0.07);
+  --frost-highlight: rgb(255 255 255 / 0.06);
+  --muted: rgb(255 255 255 / 0.07);
+  --muted-foreground: #94a3b8;
+  --border: #243044;
+  --input: #334155;
+  --ring: #60a5fa;
+  --primary: #3b82f6;
+  --primary-strong: #93c5fd;
+  --primary-top: #60a5fa;
+  --primary-foreground: #ffffff;
+  --secondary: #1e293b;
+  --destructive: #f87171;
+  --income: #4ade80;
+  --expense: #fb923c;
+  --warn-bg: rgb(251 146 60 / 0.12);
+  --warn-fg: #fdba74;
 }
 
 @theme inline {
@@ -55,16 +71,20 @@
   --color-ring: var(--ring);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--primary-strong);
+  --color-frost: var(--frost);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-fg: var(--warn-fg);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-destructive: var(--destructive);
   --color-income: var(--income);
   --color-expense: var(--expense);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 @layer base {
@@ -74,4 +94,116 @@
   body {
     @apply bg-background text-foreground font-sans;
   }
+}
+
+/*
+ * Liquid Glass accents, in plain CSS: translucent bars and panels that blur what
+ * scrolls behind them. Kept to chrome (header, tab bar, sheets, popovers, toasts)
+ * so lists, forms and charts stay solid and easy to read.
+ */
+@utility glass-bar {
+  background-color: color-mix(in oklab, var(--card) 72%, transparent);
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  border-color: rgb(15 23 42 / 0.06);
+}
+
+@utility glass-panel {
+  background-color: color-mix(in oklab, var(--card) 96%, transparent);
+  backdrop-filter: blur(28px) saturate(1.8);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  border: 1px solid var(--frost-border);
+  box-shadow:
+    inset 0 1px 0 var(--frost-highlight),
+    0 24px 60px -16px rgb(15 23 42 / 0.35);
+}
+
+/* The frosted card used for every content block. */
+@utility frost-card {
+  background-color: var(--frost);
+  border: 1px solid var(--frost-border);
+  border-radius: 1.25rem;
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.06),
+    inset 0 1px 0 var(--frost-highlight);
+}
+
+/* The glossy blue pill for the main action on a screen. */
+@utility btn-glossy {
+  background-image: linear-gradient(180deg, var(--primary-top), var(--primary));
+  color: var(--primary-foreground);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.45),
+    0 6px 16px rgb(37 99 235 / 0.3);
+}
+
+/* The raised white thumb of a segmented control. */
+@utility seg-thumb {
+  background-color: var(--card);
+  box-shadow:
+    0 1px 3px rgb(15 23 42 / 0.12),
+    inset 0 1px 0 var(--frost-highlight);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass-bar,
+  .glass-panel,
+  .frost-card {
+    background-color: var(--card);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-left {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@utility sheet-motion {
+  &[data-state="open"] {
+    animation: sheet-up 220ms cubic-bezier(0.32, 0.72, 0, 1);
+    @media (width >= 40rem) {
+      animation-name: sheet-left;
+    }
+  }
+}
+
+@utility overlay-motion {
+  &[data-state="open"] {
+    animation: fade-in 180ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-motion,
+  .overlay-motion {
+    animation: none !important;
+  }
+}
+
+/* Calendar colours follow the app's tokens (doubled class beats the library's own stylesheet). */
+.rdp-root.rdp-root {
+  --rdp-accent-color: var(--primary);
+  --rdp-accent-background-color: color-mix(in oklch, var(--primary) 12%, transparent);
+  --rdp-today-color: var(--primary);
+  --rdp-day-height: 2.75rem;
+  --rdp-day-width: 2.75rem;
+  --rdp-day_button-height: 2.5rem;
+  --rdp-day_button-width: 2.5rem;
+}
+.rdp-dropdown {
+  background: var(--card);
+  color: var(--foreground);
 }

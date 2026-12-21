@@ -6,12 +6,14 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { db } from "@/db/client";
 import { auth } from "@/lib/auth";
+import { serverEnv } from "@/lib/env";
+import { createUndoToken, readUndoToken } from "@/lib/undo-token";
 import { type ActionResult, failure, validationFailure } from "@/lib/validation/action-result";
-import { formDataToObject, householdInput, transactionInput } from "@/lib/validation/schemas";
+import { formDataToObject, householdInput, transactionInput, transactionUpdate } from "@/lib/validation/schemas";
 import { seedStarterCatalog } from "@/server/catalog";
-import { NotFoundError } from "@/server/scope";
+import { isUniqueViolation, NotFoundError } from "@/server/scope";
 import { requireHousehold, requireUser } from "@/server/session";
-import { createTransaction, deleteTransaction } from "@/server/transactions";
+import { createTransaction, type DeletedTransaction, deleteTransaction, restoreTransaction, updateTransaction } from "@/server/transactions";
 
 /*
  * Every action follows the same three steps:
@@ -51,14 +53,47 @@ export async function createTransactionAction(_prev: ActionResult<{ id: string }
   }
 }
 
-export async function deleteTransactionAction(id: string): Promise<ActionResult> {
+export async function updateTransactionAction(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  const parsed = transactionUpdate.safeParse(formDataToObject(formData, ["tagIds"]));
+  if (!parsed.success) return validationFailure(parsed.error);
+  const ctx = await requireHousehold();
+  try {
+    await updateTransaction(db, ctx, parsed.data);
+  } catch (error) {
+    if (error instanceof NotFoundError) return failure("That entry, category or payment method isn't available. Reload and try again.");
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: undefined };
+}
+
+/** Deletes an entry and returns a signed, short-lived token that `restoreTransactionAction` accepts for Undo. */
+export async function deleteTransactionAction(id: string): Promise<ActionResult<{ undoToken: string }>> {
   const parsed = z.string().uuid().safeParse(id);
   if (!parsed.success) return failure("Unknown entry.");
   const ctx = await requireHousehold();
+  let deleted: DeletedTransaction;
   try {
-    await deleteTransaction(db, ctx, parsed.data);
+    deleted = await deleteTransaction(db, ctx, parsed.data);
   } catch (error) {
     if (error instanceof NotFoundError) return failure("That entry no longer exists.");
+    throw error;
+  }
+  refresh();
+  return { ok: true, data: { undoToken: createUndoToken(deleted, ctx.householdId, serverEnv().BETTER_AUTH_SECRET) } };
+}
+
+export async function restoreTransactionAction(undoToken: string): Promise<ActionResult> {
+  const parsed = z.string().max(200_000).safeParse(undoToken);
+  if (!parsed.success) return failure("Couldn't undo that.");
+  const ctx = await requireHousehold();
+  const deleted = readUndoToken<DeletedTransaction>(parsed.data, ctx.householdId, serverEnv().BETTER_AUTH_SECRET);
+  if (!deleted) return failure("Too late to undo that one.");
+  try {
+    await restoreTransaction(db, ctx, deleted);
+  } catch (error) {
+    // Already restored (duplicate id) or a category was archived meanwhile.
+    if (error instanceof NotFoundError || isUniqueViolation(error)) return failure("Couldn't undo that.");
     throw error;
   }
   refresh();

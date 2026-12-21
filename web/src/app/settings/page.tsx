@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppHeader } from "@/components/app/app-header";
+import { ThemeToggle } from "@/components/app/theme-toggle";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireHousehold, requireUser } from "@/server/session";
 import { AccountActions } from "./account-actions";
@@ -29,6 +30,15 @@ export default function SettingsPage() {
       <AppHeader />
       <main className="mx-auto w-full max-w-2xl flex-1 space-y-6 p-4 sm:p-6">
         <h1 className="text-xl font-semibold">Settings</h1>
+        <Card>
+          <CardHeader>
+            <CardTitle>Appearance</CardTitle>
+            <p className="text-sm text-muted-foreground">Light, dark, or match this device.</p>
+          </CardHeader>
+          <CardContent>
+            <ThemeToggle />
+          </CardContent>
+        </Card>
         <Suspense fallback={<p className="text-sm text-muted-foreground">Loading…</p>}>
           <Account />
         </Suspense>
