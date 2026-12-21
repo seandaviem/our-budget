@@ -35,7 +35,7 @@ test("a new user creates a household, logs entries and sees this month's totals"
   await expect(page.getByLabel("Amount")).toHaveValue("1,000");
   await page.getByLabel("What was it?").fill("Paycheck");
   await page.getByLabel("Category").selectOption({ label: "Salary" });
-  await page.getByRole("button", { name: /^Date, Today/ }).click();
+  await page.getByRole("button", { name: /^Date\W+Today/ }).click();
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await page.getByRole("button", { name: "Save entry" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);

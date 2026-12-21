@@ -164,14 +164,14 @@ export function RuleForm({
           </SelectRow>
           <DatePicker name="startDate" today={today} defaultValue={rule?.nextDueDate} future>
             {(value) => (
-              <button type="button" className={rowClass} aria-label={`Next date, ${describeDateLong(value, today)}. Change`}>
+              <button type="button" className={rowClass}>
                 <RowBody icon={CalendarDays} label={editing ? "Next date" : "First date"} display={describeDateLong(value, today)} />
               </button>
             )}
           </DatePicker>
           <DatePicker name="endDate" today={today} defaultValue={rule?.endDate ?? ""} emptyLabel="No end date" future>
             {(value) => (
-              <button type="button" className={rowClass} aria-label={`Ends, ${value ? describeDateLong(value, today) : "never"}. Change`}>
+              <button type="button" className={rowClass}>
                 <RowBody
                   icon={CalendarX2}
                   label="Ends"

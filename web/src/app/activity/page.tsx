@@ -69,7 +69,9 @@ async function Activity({ searchParams }: { searchParams: Search }) {
           download
         >
           <Download className="size-4" aria-hidden="true" />
-          Export CSV
+          <span>
+            <span className="sr-only sm:not-sr-only">Export </span>CSV
+          </span>
         </a>
       </div>
       <Card>

@@ -299,7 +299,7 @@ function EntryFields({
           </SelectRow>
           <DatePicker name="date" today={today} defaultValue={entry?.date}>
             {(value) => (
-              <button type="button" className={rowClass} aria-label={`Date, ${describeDateLong(value, today)}. Change`}>
+              <button type="button" className={rowClass}>
                 <RowBody icon={CalendarDays} label="Date" display={describeDateLong(value, today)} />
               </button>
             )}

@@ -33,8 +33,22 @@ function barPath(x: number, w: number, h: number) {
   return `M${x},${BASE}V${top + r}Q${x},${top} ${x + r},${top}H${x + w - r}Q${x + w},${top} ${x + w},${top + r}V${BASE}Z`;
 }
 
-/** Paired income and spending bars per month (or year), with a hover readout and a table view. */
-export function CashFlowChart({ title, points }: { title: string; points: FlowPoint[] }) {
+/**
+ * Paired income and spending bars per month (or year), with a hover readout and a table view.
+ * `spendingOnly` draws one spending bar per slot (a single category), with an optional
+ * dashed line for a monthly target.
+ */
+export function CashFlowChart({
+  title,
+  points,
+  spendingOnly = false,
+  targetCents = null,
+}: {
+  title: string;
+  points: FlowPoint[];
+  spendingOnly?: boolean;
+  targetCents?: number | null;
+}) {
   const [active, setActive] = useState<number | null>(null);
   // Drawn at the container's real width, so labels stay 11px on a phone instead of shrinking.
   const wrap = useRef<HTMLDivElement>(null);
@@ -46,11 +60,11 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
-  const max = Math.max(...points.map((p) => Math.max(p.incomeCents, p.expenseCents)), 0);
+  const max = Math.max(...points.map((p) => (spendingOnly ? p.expenseCents : Math.max(p.incomeCents, p.expenseCents))), targetCents ?? 0, 0);
   const { top, step } = niceScale(max);
   const plotW = W - PAD.left - PAD.right;
   const slot = plotW / Math.max(points.length, 1);
-  const bar = Math.max(3, Math.min(18, (slot - 10) / 2));
+  const bar = spendingOnly ? Math.max(4, Math.min(28, slot - 12)) : Math.max(3, Math.min(18, (slot - 10) / 2));
   const y = (cents: number) => ((BASE - PAD.top) * cents) / top;
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
   const hovered = active === null ? null : points[active];
@@ -62,19 +76,27 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
           {title}
         </h2>
         <div className="flex gap-4 text-[13px] text-muted-foreground" aria-hidden="true">
-          <span className="flex items-center gap-1.5">
-            <span className="size-2.5 rounded-[3px] bg-chart-income" />
-            Income
-          </span>
+          {spendingOnly ? null : (
+            <span className="flex items-center gap-1.5">
+              <span className="size-2.5 rounded-[3px] bg-chart-income" />
+              Income
+            </span>
+          )}
           <span className="flex items-center gap-1.5">
             <span className="size-2.5 rounded-[3px] bg-chart-spending" />
             Spending
           </span>
+          {targetCents ? (
+            <span className="flex items-center gap-1.5">
+              <span className="w-3.5 border-t-2 border-dashed border-foreground/60" />
+              Target
+            </span>
+          ) : null}
         </div>
       </div>
 
       <div ref={wrap} className="relative mt-2">
-        <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full overflow-visible" role="group" aria-label={`${title}: income and spending`}>
+        <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full overflow-visible" role="group" aria-label={spendingOnly ? `${title}: spending` : `${title}: income and spending`}>
           {ticks.map((t) => (
             <g key={t} aria-hidden="true">
               <line x1={PAD.left} x2={W - PAD.right} y1={BASE - y(t)} y2={BASE - y(t)} className={t === 0 ? "stroke-border" : "stroke-border/60"} />
@@ -84,14 +106,14 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
             </g>
           ))}
           {points.map((p, i) => {
-            const x0 = PAD.left + i * slot + (slot - (bar * 2 + 2)) / 2;
+            const x0 = PAD.left + i * slot + (slot - (spendingOnly ? bar : bar * 2 + 2)) / 2;
             const dim = active !== null && active !== i;
             return (
               <g
                 key={p.key}
                 tabIndex={0}
                 role="img"
-                aria-label={`${p.label}: income ${formatCents(p.incomeCents)}, spending ${formatCents(p.expenseCents)}`}
+                aria-label={spendingOnly ? `${p.label}: ${formatCents(p.expenseCents)}` : `${p.label}: income ${formatCents(p.incomeCents)}, spending ${formatCents(p.expenseCents)}`}
                 onPointerEnter={() => setActive(i)}
                 onPointerLeave={() => setActive(null)}
                 onFocus={() => setActive(i)}
@@ -101,8 +123,14 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
                 {/* The whole slot is the hit target, not just the painted bars. */}
                 <rect x={PAD.left + i * slot} y={PAD.top} width={slot} height={BASE - PAD.top + PAD.bottom} fill="transparent" />
                 {active === i ? <rect x={PAD.left + i * slot + 2} y={PAD.top} width={slot - 4} height={BASE - PAD.top} rx={6} className="fill-muted" /> : null}
-                <path d={barPath(x0, bar, y(p.incomeCents))} className="fill-chart-income transition-opacity" opacity={dim ? 0.45 : 1} />
-                <path d={barPath(x0 + bar + 2, bar, y(p.expenseCents))} className="fill-chart-spending transition-opacity" opacity={dim ? 0.45 : 1} />
+                {spendingOnly ? (
+                  <path d={barPath(x0, bar, y(p.expenseCents))} className="fill-chart-spending transition-opacity" opacity={dim ? 0.45 : 1} />
+                ) : (
+                  <>
+                    <path d={barPath(x0, bar, y(p.incomeCents))} className="fill-chart-income transition-opacity" opacity={dim ? 0.45 : 1} />
+                    <path d={barPath(x0 + bar + 2, bar, y(p.expenseCents))} className="fill-chart-spending transition-opacity" opacity={dim ? 0.45 : 1} />
+                  </>
+                )}
                 <text
                   x={PAD.left + i * slot + slot / 2}
                   y={H - 8}
@@ -114,6 +142,18 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
               </g>
             );
           })}
+          {targetCents ? (
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={BASE - y(targetCents)}
+              y2={BASE - y(targetCents)}
+              strokeDasharray="5 4"
+              strokeWidth={1.5}
+              className="pointer-events-none stroke-foreground/60"
+              aria-hidden="true"
+            />
+          ) : null}
         </svg>
 
         {hovered && active !== null ? (
@@ -123,11 +163,17 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
             aria-hidden="true"
           >
             <p className="mb-1 font-medium text-muted-foreground">{hovered.label}</p>
-            <Row color="bg-chart-income" label="Income" value={hovered.incomeCents} />
-            <Row color="bg-chart-spending" label="Spending" value={hovered.expenseCents} />
-            <p className="mt-1 border-t border-border pt-1 text-muted-foreground">
-              Net <strong className="font-semibold text-foreground tabular-nums">{formatCents(hovered.incomeCents - hovered.expenseCents)}</strong>
-            </p>
+            {spendingOnly ? (
+              <Row color="bg-chart-spending" label="Spent" value={hovered.expenseCents} />
+            ) : (
+              <>
+                <Row color="bg-chart-income" label="Income" value={hovered.incomeCents} />
+                <Row color="bg-chart-spending" label="Spending" value={hovered.expenseCents} />
+                <p className="mt-1 border-t border-border pt-1 text-muted-foreground">
+                  Net <strong className="font-semibold text-foreground tabular-nums">{formatCents(hovered.incomeCents - hovered.expenseCents)}</strong>
+                </p>
+              </>
+            )}
           </div>
         ) : null}
       </div>
@@ -141,15 +187,19 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
                 <th scope="col" className="py-1.5 font-medium">
                   Period
                 </th>
-                <th scope="col" className="py-1.5 text-right font-medium">
-                  Income
-                </th>
+                {spendingOnly ? null : (
+                  <th scope="col" className="py-1.5 text-right font-medium">
+                    Income
+                  </th>
+                )}
                 <th scope="col" className="py-1.5 text-right font-medium">
                   Spending
                 </th>
-                <th scope="col" className="py-1.5 text-right font-medium">
-                  Net
-                </th>
+                {spendingOnly ? null : (
+                  <th scope="col" className="py-1.5 text-right font-medium">
+                    Net
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody className="tabular-nums">
@@ -158,9 +208,9 @@ export function CashFlowChart({ title, points }: { title: string; points: FlowPo
                   <th scope="row" className="py-1.5 text-left font-normal">
                     {p.label}
                   </th>
-                  <td className="py-1.5 text-right">{formatCents(p.incomeCents)}</td>
+                  {spendingOnly ? null : <td className="py-1.5 text-right">{formatCents(p.incomeCents)}</td>}
                   <td className="py-1.5 text-right">{formatCents(p.expenseCents)}</td>
-                  <td className="py-1.5 text-right">{formatCents(p.incomeCents - p.expenseCents)}</td>
+                  {spendingOnly ? null : <td className="py-1.5 text-right">{formatCents(p.incomeCents - p.expenseCents)}</td>}
                 </tr>
               ))}
             </tbody>

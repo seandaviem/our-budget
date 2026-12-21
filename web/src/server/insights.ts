@@ -1,5 +1,5 @@
-import { and, asc, eq, gte, lte, min, notExists, sql } from "drizzle-orm";
-import { budgetTarget, category, person, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
+import { and, asc, desc, eq, gte, lte, min, notExists, type SQL, sql } from "drizzle-orm";
+import { budgetTarget, category, paymentMethod, person, reimbursement, tag, transaction, transactionTag } from "@/db/schema";
 import type { Db } from "@/db/types";
 import { addMonths } from "@/lib/dates";
 import { averageWindow, monthsIn } from "@/lib/periods";
@@ -19,6 +19,16 @@ const isExcluded = sql<boolean>`exists (
   where tt.transaction_id = "transaction"."id" and tg.exclude_from_spending
 )`;
 
+/** Narrowing shared by the dashboard's figures: one card, and (for a category page) one category. */
+export type Scope = { paymentMethodId?: string | null; categoryId?: string | null };
+
+function scoped(s: Scope): (SQL | undefined)[] {
+  return [
+    s.paymentMethodId ? eq(transaction.paymentMethodId, s.paymentMethodId) : undefined,
+    s.categoryId ? eq(transaction.categoryId, s.categoryId) : undefined,
+  ];
+}
+
 /** The household's earliest entry date, where an all-time view starts. */
 export async function firstEntryDate(db: Db, ctx: HouseholdContext): Promise<string | null> {
   const [row] = await db.select({ first: min(transaction.date) }).from(transaction).where(inHousehold(transaction, ctx));
@@ -29,7 +39,7 @@ export async function firstEntryDate(db: Db, ctx: HouseholdContext): Promise<str
  * Income, spending and net between two dates. Big purchases are left out of
  * spending unless asked, and their total is returned separately either way.
  */
-export async function periodSummary(db: Db, ctx: HouseholdContext, from: string, to: string, opts: { includeExcluded?: boolean } = {}) {
+export async function periodSummary(db: Db, ctx: HouseholdContext, from: string, to: string, opts: { includeExcluded?: boolean } & Scope = {}) {
   const rows = await db
     .select({
       type: transaction.type,
@@ -37,7 +47,7 @@ export async function periodSummary(db: Db, ctx: HouseholdContext, from: string,
       total: sql<string>`coalesce(sum(${transaction.amountCents}), 0)`,
     })
     .from(transaction)
-    .where(inHousehold(transaction, ctx, gte(transaction.date, from), lte(transaction.date, to)))
+    .where(inHousehold(transaction, ctx, gte(transaction.date, from), lte(transaction.date, to), ...scoped(opts)))
     .groupBy(transaction.type, isExcluded);
   const sum = (type: "income" | "expense", excluded?: boolean) =>
     rows.filter((r) => r.type === type && (excluded === undefined || r.excluded === excluded)).reduce((s, r) => s + Number(r.total), 0);
@@ -54,7 +64,7 @@ export async function cashFlow(
   ctx: HouseholdContext,
   from: string,
   to: string,
-  opts: { grain: "month" | "year"; includeExcluded?: boolean },
+  opts: { grain: "month" | "year"; includeExcluded?: boolean } & Scope,
 ) {
   const bucket = opts.grain === "month" ? sql<string>`to_char(${transaction.date}, 'YYYY-MM')` : sql<string>`to_char(${transaction.date}, 'YYYY')`;
   const rows = await db
@@ -67,6 +77,7 @@ export async function cashFlow(
         gte(transaction.date, from),
         lte(transaction.date, to),
         opts.includeExcluded ? undefined : notExists(excludedEntry(db)),
+        ...scoped(opts),
       ),
     )
     .groupBy(bucket, transaction.type);
@@ -88,8 +99,9 @@ export type CashFlowPoint = Awaited<ReturnType<typeof cashFlow>>[number];
 export async function categoryBreakdown(
   db: Db,
   ctx: HouseholdContext,
-  opts: { from: string; to: string; anchorMonth: string; includeExcluded?: boolean },
+  opts: { from: string; to: string; anchorMonth: string; includeExcluded?: boolean; paymentMethodId?: string | null },
 ) {
+  const card = opts.paymentMethodId ? eq(transaction.paymentMethodId, opts.paymentMethodId) : undefined;
   const avg = averageWindow(opts.anchorMonth);
   const sparkFrom = addMonths(opts.anchorMonth, -5);
   const historyFrom = [avg.from, sparkFrom, opts.from].sort()[0];
@@ -101,12 +113,12 @@ export async function categoryBreakdown(
     db
       .select({ categoryId: transaction.categoryId, month, total: sql<string>`sum(${transaction.amountCents})` })
       .from(transaction)
-      .where(inHousehold(transaction, ctx, eq(transaction.type, "expense"), gte(transaction.date, historyFrom), lte(transaction.date, historyTo), exclude))
+      .where(inHousehold(transaction, ctx, eq(transaction.type, "expense"), gte(transaction.date, historyFrom), lte(transaction.date, historyTo), exclude, card))
       .groupBy(transaction.categoryId, month),
     db
       .select({ categoryId: transaction.categoryId, total: sql<string>`sum(${transaction.amountCents})` })
       .from(transaction)
-      .where(inHousehold(transaction, ctx, eq(transaction.type, "expense"), gte(transaction.date, opts.from), lte(transaction.date, opts.to), exclude))
+      .where(inHousehold(transaction, ctx, eq(transaction.type, "expense"), gte(transaction.date, opts.from), lte(transaction.date, opts.to), exclude, card))
       .groupBy(transaction.categoryId),
     db.select({ categoryId: budgetTarget.categoryId, amountCents: budgetTarget.amountCents }).from(budgetTarget).where(inHousehold(budgetTarget, ctx)),
     db
@@ -144,6 +156,83 @@ export async function categoryBreakdown(
     .sort((a, b) => b.spentCents - a.spentCents || a.name.localeCompare(b.name));
 }
 export type CategoryRow = Awaited<ReturnType<typeof categoryBreakdown>>[number];
+
+/* ---------- Digging in: top items, biggest purchases, cards ---------- */
+
+type SpendingFilter = { from: string; to: string; includeExcluded?: boolean; type?: "expense" | "income" } & Scope;
+
+function spending(db: Db, f: SpendingFilter): (SQL | undefined)[] {
+  return [
+    eq(transaction.type, f.type ?? "expense"),
+    gte(transaction.date, f.from),
+    lte(transaction.date, f.to),
+    f.includeExcluded ? undefined : notExists(excludedEntry(db)),
+    ...scoped(f),
+  ];
+}
+
+/**
+ * Spending grouped by what it was (the title, case and spacing ignored), biggest
+ * total first: "Sushi Ko, 6 times, $255". Shows the most recent spelling.
+ */
+export async function topItems(db: Db, ctx: HouseholdContext, f: SpendingFilter, limit = 8) {
+  const key = sql<string>`lower(regexp_replace(trim(${transaction.title}), '\\s+', ' ', 'g'))`;
+  const rows = await db
+    .select({
+      key,
+      title: sql<string>`(array_agg(${transaction.title} order by ${transaction.date} desc, ${transaction.createdAt} desc))[1]`,
+      count: sql<string>`count(*)`.mapWith(Number),
+      totalCents: sql<string>`sum(${transaction.amountCents})`.mapWith(Number),
+      lastDate: sql<string>`max(${transaction.date})`,
+      categoryId: sql<string>`(array_agg(${transaction.categoryId}::text order by ${transaction.date} desc))[1]`,
+      categoryCount: sql<string>`count(distinct ${transaction.categoryId})`.mapWith(Number),
+    })
+    .from(transaction)
+    .where(inHousehold(transaction, ctx, ...spending(db, f)))
+    .groupBy(key)
+    .orderBy(desc(sql`sum(${transaction.amountCents})`), asc(key))
+    .limit(limit);
+  return rows;
+}
+export type TopItem = Awaited<ReturnType<typeof topItems>>[number];
+
+/** The ids of the largest single purchases, biggest first. */
+export async function biggestPurchaseIds(db: Db, ctx: HouseholdContext, f: SpendingFilter, limit = 5) {
+  const rows = await db
+    .select({ id: transaction.id })
+    .from(transaction)
+    .where(inHousehold(transaction, ctx, ...spending(db, f)))
+    .orderBy(desc(transaction.amountCents), desc(transaction.date))
+    .limit(limit);
+  return rows.map((r) => r.id);
+}
+
+/** Spending per card (entries with no card grouped as "No card"), biggest first. */
+export async function spendingByCard(db: Db, ctx: HouseholdContext, f: SpendingFilter) {
+  const rows = await db
+    .select({
+      paymentMethodId: transaction.paymentMethodId,
+      name: paymentMethod.name,
+      count: sql<string>`count(*)`.mapWith(Number),
+      totalCents: sql<string>`sum(${transaction.amountCents})`.mapWith(Number),
+    })
+    .from(transaction)
+    .leftJoin(paymentMethod, eq(paymentMethod.id, transaction.paymentMethodId))
+    .where(inHousehold(transaction, ctx, ...spending(db, f)))
+    .groupBy(transaction.paymentMethodId, paymentMethod.name)
+    .orderBy(desc(sql`sum(${transaction.amountCents})`));
+  return rows.map((r) => ({ ...r, name: r.name ?? "No card" }));
+}
+
+/** A category's name, monthly target and whether it's archived; null if it isn't this household's. */
+export async function categoryInfo(db: Db, ctx: HouseholdContext, id: string) {
+  const [row] = await db
+    .select({ id: category.id, name: category.name, archivedAt: category.archivedAt, targetCents: budgetTarget.amountCents })
+    .from(category)
+    .leftJoin(budgetTarget, and(eq(budgetTarget.categoryId, category.id), eq(budgetTarget.householdId, category.householdId)))
+    .where(inHousehold(category, ctx, eq(category.id, id)));
+  return row ?? null;
+}
 
 /** Sets (or, with null, clears) monthly targets for several categories at once. */
 export async function setTargets(db: Db, ctx: HouseholdContext, targets: { categoryId: string; amountCents: number | null }[]) {

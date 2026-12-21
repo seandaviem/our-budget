@@ -59,7 +59,7 @@ test("bulk grid, search and filters, and CSV export", async ({ newUserPage: page
   await page.getByLabel("Search entries").fill("jenn");
   await expect(page).toHaveURL(/q=jenn/);
   await expect(summary).toHaveText("1 entry · $42.50 spent");
-  await expect(page.getByRole("button", { name: /^Sushi Ko,/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Sushi Ko\b/ })).toBeVisible();
   await page.getByLabel("Search entries").fill("");
   await expect(summary).toHaveText(/^4 entries/);
 

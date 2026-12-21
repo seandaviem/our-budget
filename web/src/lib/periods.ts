@@ -1,4 +1,4 @@
-import { addDays, addMonths, isIsoDate, monthBounds } from "./dates";
+import { addDays, addMonths, daysInMonth, isIsoDate, monthBounds } from "./dates";
 
 export type PeriodKind = "month" | "year" | "all";
 
@@ -119,3 +119,26 @@ export function monthsIn(from: string, to: string): string[] {
   for (let m = monthBounds(from).start; m <= to; m = addMonths(m, 1)) out.push(m);
   return out;
 }
+
+/**
+ * Where spending is headed by the end of the current month at today's daily rate, or
+ * null when `today` isn't in that month or it's too early (before the 5th) to say.
+ */
+export function monthPace(spentCents: number, today: string, monthStart: string): number | null {
+  if (today.slice(0, 7) !== monthStart.slice(0, 7)) return null;
+  const day = Number(today.slice(8, 10));
+  if (day < 5) return null;
+  const days = daysInMonth(Number(today.slice(0, 4)), Number(today.slice(5, 7)));
+  return Math.round((spentCents / day) * days);
+}
+
+/** The chart's range: 12 months to the selected month, the year's months, or years for all time. */
+export function chartRange(p: Period, today: string): { from: string; to: string; grain: "month" | "year"; title: string } {
+  if (p.kind === "month") return { from: addMonths(p.anchorMonth, -11), to: monthBounds(p.anchorMonth).end, grain: "month", title: "Cash flow, last 12 months" };
+  if (p.kind === "year") return { from: p.from, to: `${p.from.slice(0, 4)}-12-31`, grain: "month", title: `Cash flow, ${p.from.slice(0, 4)}` };
+  const years = Number(today.slice(0, 4)) - Number(p.from.slice(0, 4));
+  return years >= 1
+    ? { from: p.from, to: today, grain: "year", title: "Cash flow by year" }
+    : { from: monthBounds(p.from).start, to: today, grain: "month", title: "Cash flow by month" };
+}
+

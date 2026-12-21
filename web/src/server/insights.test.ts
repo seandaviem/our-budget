@@ -2,8 +2,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { reimbursement, tag } from "@/db/schema";
 import type { Db } from "@/db/types";
 import { createHousehold, createTestDb } from "@/test/db";
-import { createCategory } from "./catalog";
-import { cashFlow, categoryBreakdown, firstEntryDate, listOwed, periodSummary, setTagExcluded, setTargets } from "./insights";
+import { createCategory, createPaymentMethod } from "./catalog";
+import {
+  biggestPurchaseIds,
+  cashFlow,
+  categoryBreakdown,
+  categoryInfo,
+  firstEntryDate,
+  listOwed,
+  periodSummary,
+  setTagExcluded,
+  setTargets,
+  spendingByCard,
+  topItems,
+} from "./insights";
 import { NotFoundError, type HouseholdContext } from "./scope";
 import { createTransaction } from "./transactions";
 
@@ -131,5 +143,51 @@ describe("owed and tags", () => {
   it("finds the first entry", async () => {
     expect(await firstEntryDate(db, h)).toBe("2025-01-01");
     expect(await firstEntryDate(db, other)).toBeNull();
+  });
+});
+
+describe("digging in", () => {
+  it("groups top items by title, finds the biggest purchases, splits by card, and narrows by card or category", async () => {
+    const visa = (await createPaymentMethod(db, h, { name: "Visa", icon: "x" })).id;
+    const fun = (await createCategory(db, h, { name: "Fun", icon: "x", parentId: null })).id;
+    await createTransaction(db, h, entry("2027-02-01", 1500, fun, { title: "Movie night", paymentMethodId: visa }));
+    await createTransaction(db, h, entry("2027-02-08", 1700, fun, { title: "movie  Night ", paymentMethodId: visa }));
+    await createTransaction(db, h, entry("2027-02-09", 9000, fun, { title: "Concert" }));
+    await createTransaction(db, h, entry("2027-02-10", 500, food, { title: "Movie night" }));
+    await createTransaction(db, h, entry("2027-02-11", 99999, fun, { title: "Arcade cabinet", tagIds: [bigTag] }));
+    await createTransaction(db, h, entry("2027-02-12", 400000, pay, { type: "income", title: "Paycheck" }));
+    const f = { from: "2027-02-01", to: "2027-02-28" };
+
+    const all = await topItems(db, h, f);
+    expect(all.map((r) => [r.title, r.count, r.totalCents, r.categoryCount])).toEqual([
+      ["Concert", 1, 9000, 1],
+      ["Movie night", 3, 3700, 2],
+    ]);
+    expect((await topItems(db, h, { ...f, categoryId: fun })).map((r) => [r.count, r.totalCents])).toEqual([
+      [1, 9000],
+      [2, 3200],
+    ]);
+    expect((await topItems(db, h, { ...f, includeExcluded: true }))[0]).toMatchObject({ title: "Arcade cabinet", totalCents: 99999 });
+    expect(await topItems(db, other, f)).toEqual([]);
+
+    const ids = await biggestPurchaseIds(db, h, { ...f, categoryId: fun }, 2);
+    expect(ids).toHaveLength(2);
+    expect(await biggestPurchaseIds(db, other, f)).toEqual([]);
+
+    expect(await spendingByCard(db, h, f)).toEqual([
+      expect.objectContaining({ name: "No card", count: 2, totalCents: 9500 }),
+      expect.objectContaining({ name: "Visa", count: 2, totalCents: 3200 }),
+    ]);
+
+    expect((await periodSummary(db, h, f.from, f.to, { paymentMethodId: visa })).expenseCents).toBe(3200);
+    expect((await periodSummary(db, h, f.from, f.to, { categoryId: fun })).expenseCents).toBe(12200);
+    const flow = await cashFlow(db, h, f.from, f.to, { grain: "month", categoryId: fun });
+    expect(flow).toEqual([{ key: "2027-02", incomeCents: 0, expenseCents: 12200 }]);
+    const byCard = await categoryBreakdown(db, h, { ...f, anchorMonth: "2027-02-01", paymentMethodId: visa });
+    expect(byCard.find((r) => r.categoryId === fun)?.spentCents).toBe(3200);
+    expect(byCard.find((r) => r.categoryId === food)?.spentCents ?? 0).toBe(0);
+
+    expect(await categoryInfo(db, h, fun)).toMatchObject({ name: "Fun", targetCents: null });
+    expect(await categoryInfo(db, other, fun)).toBeNull();
   });
 });

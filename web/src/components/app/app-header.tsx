@@ -6,7 +6,7 @@ import { db } from "@/db/client";
 import { cn } from "@/lib/utils";
 import { getHouseholdName } from "@/server/households";
 import { requireHousehold } from "@/server/session";
-import { BottomTabBar, TopNavLinks } from "./nav-links";
+import { BottomTabBar, BottomTabBarFallback, TopNavLinks, TopNavLinksFallback } from "./nav-links";
 
 async function HouseholdName() {
   const ctx = await requireHousehold();
@@ -24,14 +24,18 @@ export function AppHeader() {
           <Suspense fallback={null}>
             <HouseholdName />
           </Suspense>
-          <TopNavLinks />
+          <Suspense fallback={<TopNavLinksFallback />}>
+            <TopNavLinks />
+          </Suspense>
           <Link href="/add" className={cn(buttonVariants(), "hidden sm:inline-flex")}>
             <Plus className="size-[18px]" aria-hidden="true" />
             Add entry
           </Link>
         </nav>
       </header>
-      <BottomTabBar />
+      <Suspense fallback={<BottomTabBarFallback />}>
+        <BottomTabBar />
+      </Suspense>
     </>
   );
 }
